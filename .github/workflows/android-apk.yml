@@ -37,7 +37,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build cmake clang lld pkg-config python3-pil \
-            glslang-tools zip unzip xz-utils zstd patchelf
+            glslang-tools zip unzip xz-utils zstd patchelf ripgrep
 
       - name: Android SDK, NDK r29, platform 35, build-tools 35.0.0
         run: |
@@ -49,13 +49,15 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
 
-      - name: Cache third-party libraries
-        uses: actions/cache@v4
+      - name: Restore third-party libraries
+        id: deps-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             .local-deps/android/bionic-prefix
             .local-deps/android/bionic-src
-          key: bionic-deps-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
+            .local-deps/android/host-tools
+          key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
       - name: Header-only packages and ps4-pkg-tools source
         # As tools/android/macos/setup.sh does: magic_enum 0.9.7, VulkanMemoryAllocator 3.3.0, robin-map, Boost 1.92.0
@@ -85,6 +87,16 @@ jobs:
 
       - name: Third-party libraries (Bionic)
         run: bash tools/android/build_bionic_deps.sh
+
+      - name: Save third-party libraries
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .local-deps/android/bionic-prefix
+            .local-deps/android/bionic-src
+            .local-deps/android/host-tools
+          key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
       - name: Game process and libraries
         run: bash tools/android/build_bionic.sh
