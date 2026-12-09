@@ -55,7 +55,7 @@ final class LogReport {
     /** A line carrying a secret: never copied to the report. */
     private static final Pattern SECRET_LINE=Pattern.compile("(?i)(token|passw(or)?d|cookie|secret|steam_?guard|refresh_?key)\\s*[=:]");
     private static final Pattern SECRET_KEY=Pattern.compile("(?i)token|password|key|cookie|steam");
-    static final String PREFIX="Bloodborne-logs-";
+    static final String PREFIX="ds3-native-logs-";
     private LogReport() {}
 
     /** The folder of the shared zip (files/reports). */

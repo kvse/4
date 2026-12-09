@@ -146,9 +146,29 @@ static void protect(void *p, size_t size, unsigned flags) {
     runtime_low_protect((uintptr_t)p, size, mode);
 #endif
 }
-static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argument) {
+/* ds3-native bring-up: BB_UNRESOLVED=continue (the default for now) logs each missing import once, to stdout and
+ * logs/missing-imports.log, returns 0 to the game and goes on, so one run lists many of them; BB_UNRESOLVED=stop
+ * stops at the first one, as before. Returning 0 is only a guess at "success": a later crash may come from it. */
+static int unresolved_continue(void) {
+    static int mode = -1;
+    if (mode < 0) { const char *e = getenv("BB_UNRESOLVED"); mode = !(e && !strcmp(e, "stop")); }
+    return mode;
+}
+static ABI uint64_t unresolved(uint32_t id, uintptr_t argument) {
     if (id >= import_count) fail("bad import trap index");
     uintptr_t caller=guest_cpu_return_address((uintptr_t)__builtin_return_address(0))-(uintptr_t)image;
+    if (unresolved_continue()) {
+        static unsigned char seen[8192];
+        if (id < sizeof(seen) * 8 && !(seen[id / 8] & (1u << (id % 8)))) {
+            seen[id / 8] |= (unsigned char)(1u << (id % 8));
+            printf("MISSING (returned 0, continuing): %s (index %u), caller +0x%" PRIxPTR ", first argument 0x%" PRIxPTR "\n",
+                   names[id], id, caller, argument);
+            FILE *log = fopen("logs/missing-imports.log", "a");
+            if (log) { fprintf(log, "%s\t+0x%" PRIxPTR "\n", names[id], caller); fclose(log); }
+            fflush(stdout);
+        }
+        return 0;
+    }
     printf("STOP: first unsupported PS4 import: %s (index %u)\n", names[id], id);
     printf("API: %s\n", runtime_import_name(names[id]));
     printf("Caller return offset: 0x%" PRIxPTR "; first argument: 0x%" PRIxPTR "\n", caller, argument);

@@ -1,11 +1,10 @@
-# Builds the Dark Souls III APK (a test build of the pushed commit) and uploads it as a workflow artifact.
+# Builds the ds3-native (Dark Souls III) APK (a test build of the pushed commit) and uploads it as a workflow artifact.
 # No game files are used or packaged: the player builds the native code (aot/libbbaot.so) from their own dump with
 # the DS3 Rebuild Tool (kvse/3, branch ds3) and puts the aot folder next to eboot.bin.
 #
-# Signing: with the repository secrets DS3_KEYSTORE_BASE64 (a PKCS12 keystore, base64) and DS3_KEYSTORE_PASSWORD
-# every build has the same key, so a new APK installs over the old one. Without them each run signs with a new
-# throwaway key, and the previous build must be uninstalled first (back up saves from the app's menu).
-name: Android APK
+# ds3-native (com.ds3.native). Signing: the fixed ds3-native key from the repository secrets DS3_KEYSTORE_BASE64
+# (a PKCS12 keystore, base64) and DS3_KEYSTORE_PASSWORD; with versionCode fixed at 1, any build installs over any other.
+name: ds3-native APK
 
 on:
   push:
@@ -23,7 +22,7 @@ jobs:
     env:
       BB_SKIP_RECOMP: "1"     # the bundled Rebuild Tool is Bloodborne's; DS3's native code is built with kvse/3
       BB_TEST_BUILD: "1"      # versionName <version>-test.<commit>, debuggable (adb run-as reads the logs)
-      BB_KEY_ALIAS: ds3
+      BB_KEY_ALIAS: ds3-native
       BB_JOBS: "4"            # the runner has 4 cores and 16 GB (host.sh assumes 22 jobs)
     steps:
       - uses: actions/checkout@v4
@@ -102,32 +101,31 @@ jobs:
         run: bash tools/android/build_bionic.sh
 
       - name: Signing key
+        # The fixed ds3-native key (alias ds3-native) from the repository secrets: every build installs over every
+        # other, older or newer. No throwaway keys: without the secrets the build stops here.
         env:
           KEYSTORE_BASE64: ${{ secrets.DS3_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.DS3_KEYSTORE_PASSWORD }}
         run: |
-          key="$RUNNER_TEMP/ds3.keystore"; pass="$RUNNER_TEMP/ds3.pass"
-          if [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
-            printf '%s' "$KEYSTORE_PASSWORD" > "$pass"
-            echo "Signing with the repository key"
-          else
-            openssl rand -hex 24 > "$pass"
-            keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass "$(cat "$pass")" -alias ds3 \
-              -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Dark Souls III port test build" > /dev/null
-            echo "::warning::No DS3_KEYSTORE_BASE64/DS3_KEYSTORE_PASSWORD secrets: signed with a throwaway key; uninstall the previous build before installing this one."
+          if [[ -z $KEYSTORE_BASE64 || -z $KEYSTORE_PASSWORD ]]; then
+            echo "::error::Add the repository secrets DS3_KEYSTORE_BASE64 and DS3_KEYSTORE_PASSWORD (the ds3-native signing key)."
+            exit 1
           fi
+          key="$RUNNER_TEMP/ds3-native.keystore"; pass="$RUNNER_TEMP/ds3-native.pass"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+          printf '%s' "$KEYSTORE_PASSWORD" > "$pass"
+          keytool -list -keystore "$key" -storepass "$KEYSTORE_PASSWORD" -alias ds3-native > /dev/null
           echo "BB_KEYSTORE=$key" >> "$GITHUB_ENV"
           echo "BB_KEYSTORE_PASS_FILE=$pass" >> "$GITHUB_ENV"
 
       - name: APK
         run: |
-          export BB_APK_NAME="DarkSoulsIII-Android-$(git rev-parse --short=7 HEAD)"
+          export BB_APK_NAME="ds3-native-$(git rev-parse --short=7 HEAD)"
           bash tools/android/build_release_apk.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DarkSoulsIII-Android-apk
+          name: ds3-native-apk
           path: |
             out/release/*.apk
             out/release/*.sha256

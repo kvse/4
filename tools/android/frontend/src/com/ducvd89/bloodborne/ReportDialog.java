@@ -105,7 +105,7 @@ final class ReportDialog {
         AlertDialog progress=new AlertDialog.Builder(activity).setTitle("Uploading the logs…")
             .setMessage("0.0 / "+ReportUpload.megabytes(total)+" MB").setCancelable(false)
             .setNegativeButton("Cancel",(d,w) -> job.cancel()).show();
-        String agent="Bloodborne-Android/"+version()+" (report upload)";
+        String agent="ds3-native/"+version()+" (report upload)";
         long[] lastPost={0};
         new Thread(() -> {
             String url=null, problem=null; boolean cancelled=false;

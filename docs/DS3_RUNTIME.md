@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# Dark Souls III runtime (ds3 branch)
+# ds3-native: Dark Souls III runtime (ds3 branch)
 
-This fork of Bloodborne-Android (by ducvd89) is being turned into a dedicated Dark Souls III port. It is a modified
+This fork of Bloodborne-Android (by ducvd89) is being turned into a dedicated Dark Souls III port, known
+internally as **ds3-native** (Android package `com.ds3.native`). It is a modified
 version, not an official release of that project. No game files or code built from them belong in this repository.
 
 Target: DARK SOULS III: The Fire Fades Edition, EU `CUSA07439`, update 01.03. The native code (`libbbaot.so`,
@@ -53,6 +54,24 @@ libkernel `#t#J` (`#p#J`), and 17 other libraries are shifted. `src/ds3_suffixes
 - Android frontend (`tools/android/frontend`, package `com.ducvd89.bloodborne`): `GameCheck.java` (title IDs, 1.09),
   mods, online servers, branding.
 - `scripts/game_check.py`, `launcher/`, `tests/` expect Bloodborne.
+
+## First run on the AYN Thor (2026-12-09, build b4c69e2)
+
+The game image prepared on the phone (same as on PC), the AOT library loaded and checked (175,542 units, 2 without
+native code), Vulkan started on Turnip Gen8 V39 / Adreno 740, the Bloodborne guards refused DS3's bytes and stayed out.
+Then libc.prx's start stopped at its first missing import: `NWtTN10cJzE#libSceLibcInternalExt`
+(`sceLibcHeapGetTraceInfo`, called from libc.prx +0x67811), before the game's entry ran. The Thor reported 7 GB RAM.
+
+Since then: `src/runtime_ds3.c` (functions Bloodborne never imported) has `sceLibcHeapGetTraceInfo`, and
+`BB_UNRESOLVED=continue` (the default for now) logs each missing import once to stdout and `logs/missing-imports.log`,
+returns 0 and goes on (`BB_UNRESOLVED=stop`: stop at the first, as before).
+
+## App identity and signing
+
+- Package `com.ds3.native`, label "Dark Souls III", versionCode fixed at 1 (any build installs over any other, older
+  or newer), versionName `<version>-test.<commit>` for CI builds.
+- Signed with the fixed ds3-native key (PKCS12, alias `ds3-native`, certificate SHA-256 83:2A:AA:80:...:39:12:B3)
+  from the repository secrets `DS3_KEYSTORE_BASE64` and `DS3_KEYSTORE_PASSWORD`; CI stops without them.
 
 ## Next
 
