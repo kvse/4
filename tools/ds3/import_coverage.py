@@ -17,6 +17,13 @@ for f in glob.glob(ROOT + '/src/*.c') + glob.glob(ROOT + '/gpu/**/*.c*', recursi
     for tab in re.findall(r'RuntimeExport\s+\w+\[\]\s*=\s*\{(.*?)\n\};', t, re.S):
         names |= set(re.findall(r'\{\s*"([^"]+)"\s*,', tab))
 have = {nid(n): n for n in names}
+# NIDs the runtime matches as literal scoped strings ("NID#lib#mod"), not through an export name.
+for f in glob.glob(ROOT + '/src/*.c') + glob.glob(ROOT + '/src/*.inc') + glob.glob(ROOT + '/gpu/shim/**/*.c*', recursive=True) + glob.glob(ROOT + '/cpu/*'):
+    for n in re.findall(r'"([A-Za-z0-9+-]{11})#[A-Za-z0-9+-]{1,2}#[A-Za-z0-9+-]{1,2}"', open(f, errors='ignore').read()):
+        have.setdefault(n, 'scoped')
+# src/runtime_ds3.c matches bare NIDs.
+for n in re.findall(r'\{"([A-Za-z0-9+-]{11})",', open(ROOT + '/src/runtime_ds3.c').read()):
+    have.setdefault(n, 'runtime_ds3')
 gpu_cm = open(ROOT + '/gpu/CMakeLists.txt').read()
 for f in set(re.findall(r'(shadps4/core/libraries/[^\s)]+\.cpp)', gpu_cm)):
     for g in glob.glob(ROOT + '/gpu/' + f):

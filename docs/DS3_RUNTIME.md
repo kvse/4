@@ -66,6 +66,24 @@ Since then: `src/runtime_ds3.c` (functions Bloodborne never imported) has `sceLi
 `BB_UNRESOLVED=continue` (the default for now) logs each missing import once to stdout and `logs/missing-imports.log`,
 returns 0 and goes on (`BB_UNRESOLVED=stop`: stop at the first, as before).
 
+## Missing functions in one batch (2026-12-09)
+
+The first coverage count (73%) only saw functions registered by name. Counting the NIDs the runtime matches as
+literal scoped strings too, 564 of DS3's 621 host imports were already there; `src/runtime_ds3.c` now has the other
+57 (and `runtime_savedata.c` the SaveDataMemory "2" calls), so **all 621 resolve**:
+
+- kernel: sceKernelGetCpumode (6-core mode), sceKernelIsNeoMode (base PS4), sceKernelGetModuleInfoForUnwind (finds
+  each module's .eh_frame_hdr by its header and walks .eh_frame for its size; `probe_module_bounds` in probe.c gives
+  the module), UTC/local time conversion from the device time zone;
+- zlib: sceZlibInitialize/Inflate/WaitForDone/GetResult/Finalize, synchronous (`uncompress`, links `-lz`);
+- save data: Setup/Get/SetSaveDataMemory2 over the existing SaveDataMemory blob; TransferringMount: not found;
+- PlayGo (everything installed), add-on mount (none: offline base game), disc map, coredump, gmtime_s,
+  Need_sceLibcInternal (data), select (nothing ready);
+- online (NpTus, NpTss, word filter, WebApi, NetCtl result, commerce dialog): signed out / not connected;
+- sce::Json (libSceJson2): the parser always fails and values are empty (only online data uses it).
+
+Host tests: zlib round trip through the guest API, UTC -> local -> UTC, the unwind lookup on a synthetic module.
+
 ## App identity and signing
 
 - Package `com.ds3.native`, label "Dark Souls III", versionCode fixed at 1 (any build installs over any other, older

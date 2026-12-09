@@ -146,6 +146,19 @@ static void protect(void *p, size_t size, unsigned flags) {
     runtime_low_protect((uintptr_t)p, size, mode);
 #endif
 }
+/* ds3-native: the loaded module that holds an address (0: the eboot, from the image start to the first linked
+ * module; 1..n: the linked modules, libc.prx first). For sceKernelGetModuleInfoForUnwind. Returns -1 if none. */
+int probe_module_bounds(uintptr_t address, uintptr_t *start, uint64_t *size) {
+    if (!image) return -1;
+    uintptr_t base=(uintptr_t)image;
+    uint64_t main_size=module_count ? modules[0].base : 0;
+    if (main_size && address>=base && address-base<main_size) { *start=base; *size=main_size; return 0; }
+    for (uint64_t m=0;m<module_count;++m)
+        if (address>=base+modules[m].base && address-(base+modules[m].base)<modules[m].size) {
+            *start=base+modules[m].base; *size=modules[m].size; return (int)m+1;
+        }
+    return -1;
+}
 /* ds3-native bring-up: BB_UNRESOLVED=continue (the default for now) logs each missing import once, to stdout and
  * logs/missing-imports.log, returns 0 to the game and goes on, so one run lists many of them; BB_UNRESOLVED=stop
  * stops at the first one, as before. Returning 0 is only a guess at "success": a later crash may come from it. */

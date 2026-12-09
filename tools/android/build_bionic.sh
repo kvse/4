@@ -100,7 +100,7 @@ done
 # PIE (Android requires it; the PC build is -no-pie for its brk heap, see src/probe.c main),
 # -rdynamic: libbbgpu resolves runtime_* symbols against the executable. Linked against the NDK
 # sysroot only: no libvulkan, no loader of ours.
-links=(-L"$out/lib" -lbbgpu -lbbcpu -Wl,-rpath,'$ORIGIN/../lib' -rdynamic -pie)
+links=(-L"$out/lib" -lbbgpu -lbbcpu -lz -Wl,-rpath,'$ORIGIN/../lib' -rdynamic -pie)
 "${cc[@]}" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I"$prefix/include" -I. -Isrc \
     src/probe.c src/runtime*.c src/vulkan_smoke.c "$out/libatrac9.a" -lm "${links[@]}" \
     -o "$out/bin/bb-probe"

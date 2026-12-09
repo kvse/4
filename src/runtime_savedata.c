@@ -358,6 +358,48 @@ static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write)
 static ABI int32_t memory_get(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,0); }
 static ABI int32_t memory_set(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,1); }
 
+/* ds3-native: the "2" SaveDataMemory calls (Dark Souls III uses these) take parameter structs; same blob as above.
+ * Layouts (SDK, as shadPS4 documents them): MemoryData {buf; bufSize; offset; reserved[40]} = 64 bytes;
+ * Setup2 {u32 option; s32 user; u64 memorySize; u64 iconMemorySize; Param *initParam; Icon *initIcon; u32 slot};
+ * Get2 {s32 user; pad; MemoryData *data; Param *param; Icon *icon; u32 slot};
+ * Set2 {s32 user; pad; MemoryData *data; Param *param; Icon *icon; u32 dataNum; u32 slot}. Slot 0 only. */
+typedef struct { void *buf; uint64_t size; int64_t offset; uint8_t reserved[40]; } MemoryData2;
+typedef struct { uint32_t option; int32_t user; uint64_t memory_size, icon_size; const Param *param; const void *icon; uint32_t slot; uint8_t reserved[20]; } MemorySetup2;
+typedef struct { uint64_t existed_size; uint8_t reserved[16]; } MemorySetupResult2;
+typedef struct { int32_t user; uint8_t pad[4]; MemoryData2 *data; Param *param; void *icon; uint32_t slot; uint8_t reserved[28]; } MemoryGet2;
+typedef struct { int32_t user; uint8_t pad[4]; const MemoryData2 *data; const Param *param; const void *icon; uint32_t count, slot; uint8_t reserved[32]; } MemorySet2;
+static ABI int32_t memory_setup2(const MemorySetup2 *p, MemorySetupResult2 *result) {
+    if (!p) return ERR_PARAMETER;
+    char base[600], path[700]; struct stat st;
+    root(p->user,NULL,base,sizeof(base));
+    snprintf(path,sizeof(path),"%s.memory/memory.dat",base);
+    uint64_t existed=stat(path,&st) ? 0 : (uint64_t)st.st_size;
+    int32_t r=memory_setup(p->user,p->memory_size,p->param);
+    if (!r && result) { memset(result,0,sizeof(*result)); result->existed_size=existed; }
+    return r;
+}
+static ABI int32_t memory_get2(MemoryGet2 *p) {
+    if (!p) return ERR_PARAMETER;
+    if (!p->data) return 0;
+    return memory_io(p->data->buf,p->data->size,p->data->offset,0);
+}
+static ABI int32_t memory_set2(const MemorySet2 *p) {
+    if (!p) return ERR_PARAMETER;
+    for (uint32_t i=0;p->data && i<(p->count ? p->count : 1);++i) {
+        int32_t r=memory_io(p->data[i].buf,p->data[i].size,p->data[i].offset,1);
+        if (r) return r;
+    }
+    if (p->param) {
+        char base[600], dir[640];
+        root(p->user,NULL,base,sizeof(base));
+        snprintf(dir,sizeof(dir),"%s.memory",base);
+        pthread_mutex_lock(&lock); write_param(dir,p->param); pthread_mutex_unlock(&lock);
+    }
+    return 0;
+}
+/* Transferring a PS3/Vita save: there is none here. */
+static ABI int32_t save_transferring_mount(const void *mount, void *result) { (void)mount; (void)result; return ERR_NOT_FOUND; }
+
 static const RuntimeExport exports[]={
     {"sceSaveDataInitialize",save_initialize}, {"sceSaveDataInitialize2",save_initialize},
     {"sceSaveDataInitialize3",save_initialize}, {"sceSaveDataTerminate",save_terminate},
@@ -366,6 +408,8 @@ static const RuntimeExport exports[]={
     {"sceSaveDataDirNameSearch",save_search},
     {"sceSaveDataSetupSaveDataMemory",memory_setup}, {"sceSaveDataGetSaveDataMemory",memory_get},
     {"sceSaveDataSetSaveDataMemory",memory_set},
+    {"sceSaveDataSetupSaveDataMemory2",memory_setup2}, {"sceSaveDataGetSaveDataMemory2",memory_get2},
+    {"sceSaveDataSetSaveDataMemory2",memory_set2}, {"sceSaveDataTransferringMount",save_transferring_mount},
 };
 uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_savedata_report(void) { printf("Runtime: save data mounts=%zu, memory writes=%zu\n",mounts_done,memory_writes); }
