@@ -205,15 +205,33 @@ static ABI __attribute__((noreturn)) void guest_libc_exit(int status) {
     runtime_report();
     exit(status);
 }
+/* DS3: rewrite the eboot's import suffix into the numbering the tables below use (src/ds3_suffixes.inc). */
+static const char *ds3_canonical(const char *name, char *buffer, size_t size) {
+    static const struct { const char *ds3, *runtime; } suffixes[]={
+#include "ds3_suffixes.inc"
+    };
+    const char *hash=strchr(name,'#');
+    if (!hash) return name;
+    for (size_t i=0;i<sizeof(suffixes)/sizeof(*suffixes);++i)
+        if (!strcmp(hash,suffixes[i].ds3)) {
+            size_t n=(size_t)(hash-name);
+            if (n+strlen(suffixes[i].runtime)+1>size) return name;
+            memcpy(buffer,name,n); strcpy(buffer+n,suffixes[i].runtime);
+            return buffer;
+        }
+    return name;
+}
 uintptr_t runtime_resolve(const char *name, int is_data) {
     if (!(capabilities & 1)) return 0;
+    char canonical[64];
+    name=ds3_canonical(name,canonical,sizeof(canonical));
     if (is_data) {
         static int32_t need_libc_internal = 1; /* SDK marker variable referenced by Fios2 */
         if (!strcmp(name, "f7uOxY9mM1U#p#J")) return (uintptr_t)&stack_canary;
         if (!strcmp(name, "ZT4ODD2Ts9o#libSceLibcInternal")) return (uintptr_t)&need_libc_internal;
         return 0;
     }
-    /* Exact scoped imports for CUSA03173; the suffix identifies library/module. */
+    /* Exact scoped imports (Bloodborne CUSA03173 numbering; DS3 names arrive rewritten by ds3_canonical). */
     if (!strcmp(name, "bzQExy189ZI#q#q")) return (uintptr_t)init_env;
     if (!strcmp(name, "8G2LB+A3rzg#q#q")) return (uintptr_t)guest_atexit;
     if (!strcmp(name, "tsvEmnenz48#q#q")) return (uintptr_t)guest_cxa_atexit;
