@@ -135,7 +135,7 @@ export BB_FULLSCREEN=1 BB_UPSCALER=$upscaler BB_UPSCALE_PRESET=$preset
 # Lossless Scaling frame generation (lsfg_multiplier 2-4): libbbgpu loads libbloodframe.so (tools/android/lsfg:
 # Bloodframe, the framegen of GameNative's lsfg-vk fork, on the game's own Vulkan driver) which reads its shaders from
 # the player's own Lossless.dll: bbport/Lossless.dll (the app's Steam sign-in or file picker), else the
-# Bloodborne folder of shared storage. It replaces FSR 3.1 frame generation. Generated frames only look
+# DarkSoulsIII folder of shared storage. It replaces FSR 3.1 frame generation. Generated frames only look
 # right when each is shown for one refresh: while it runs libbbgpu asks the app for its FIFO (VSync), and
 # the app sets the display to FPS limit x multiplier (MainActivity.pickRefreshRate).
 # It is LIVE: the app's Frame generation menu rewrites bbport/lsfg.state (BB_LSFG_STATE_FILE) while the
@@ -154,7 +154,7 @@ lsfg=$lsfg_requested
 lsfg_dll=${BB_LSFG_DLL:-}
 if [ ! -f "$lsfg_dll" ]; then
     lsfg_dll=
-    for dll in "$base/Lossless.dll" /storage/emulated/0/Bloodborne/Lossless.dll; do
+    for dll in "$base/Lossless.dll" /storage/emulated/0/DarkSoulsIII/Lossless.dll; do
         [ -f "$dll" ] && { lsfg_dll=$dll; break; }
     done
 fi
@@ -184,7 +184,7 @@ if [ -n "$lsfg" ] && [ "$lsfg_model" = mako ]; then
     fi
 elif [ -n "$lsfg" ]; then
     if [ -z "$lsfg_dll" ]; then
-        echo "Lossless Scaling frame generation: no Lossless.dll ($base/Lossless.dll or /storage/emulated/0/Bloodborne/Lossless.dll): off"
+        echo "Lossless Scaling frame generation: no Lossless.dll ($base/Lossless.dll or /storage/emulated/0/DarkSoulsIII/Lossless.dll): off"
         lsfg=
     elif [ ! -f "$bionic/lib/libbloodframe.so" ]; then
         echo "Lossless Scaling frame generation: $bionic/lib/libbloodframe.so is missing: off"
@@ -466,7 +466,7 @@ if [ "${1:-game}" = game ]; then
     [ -f "$game_dir/eboot.bin" ] || { echo "Game missing: $game_dir"; exit 2; }
     "$bionic/bin/bb-prepare" "$game_dir" "$base/data"
     mods_dir=$(setting mods_dir)
-    [ -n "$mods_dir" ] || mods_dir=/storage/emulated/0/Bloodborne/mods
+    [ -n "$mods_dir" ] || mods_dir=/storage/emulated/0/DarkSoulsIII/mods
     export BB_MODS_DIR="$mods_dir"
     [ -n "${BB_MOD_TRACE:-}" ] && export BB_MOD_TRACE
     app0_dir=${BB_APP0_DIR:-$game_dir}
@@ -536,7 +536,7 @@ if [ "${BB_AOT:-0}" = 0 ]; then
     done
 fi
 if [ -z "${BB_AOT:-}" ]; then
-    echo "STOP: AOT: libbbaot.so is missing: this version of the app runs Bloodborne as native code, which is built once from your own game files, on the phone (the app offers it) or on a PC with the Bloodborne Android Rebuild Tool (https://github.com/ducvd89/Bloodborne-android-rebuild-tool)"
+    echo "STOP: AOT: libbbaot.so is missing: this version of the app runs Dark Souls III as native code, which is built once from your own game files, on the phone (the app offers it) or on a PC with the Bloodborne Android Rebuild Tool (https://github.com/ducvd89/Bloodborne-android-rebuild-tool)"
     exit 3
 fi
 export BB_AOT; echo "AOT: $BB_AOT"

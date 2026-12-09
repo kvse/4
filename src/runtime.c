@@ -288,9 +288,16 @@ static const struct { const char *nid, *symbol; } import_names[]={
 #include "import_names.inc"
 };
 /* Symbol name for a scoped NID, or NULL when this eboot/libc never imports it. */
+/* ds3-native: Dark Souls III imports the runtime implements by name that Bloodborne never imported
+ * (tools/ds3/gen_import_names.py). */
+static const struct { const char *nid, *symbol; } ds3_import_names[]={
+#include "ds3_import_names.inc"
+};
 const char *runtime_symbol(const char *nid) {
     for (size_t i=0;i<sizeof(import_names)/sizeof(*import_names);++i)
         if (!strcmp(nid,import_names[i].nid)) return import_names[i].symbol;
+    for (size_t i=0;i<sizeof(ds3_import_names)/sizeof(*ds3_import_names);++i)
+        if (!strcmp(nid,ds3_import_names[i].nid)) return ds3_import_names[i].symbol;
     return NULL;
 }
 /* Same symbol name means same contract whether imported from libkernel or

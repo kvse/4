@@ -225,13 +225,13 @@ final class DriverCatalog {
             Files.write(partial.toPath(),new JSONObject().put("version",CACHE_VERSION).put("fetched",result.fetched).put("etag",result.etag)
                 .put("entries",array).toString().getBytes(StandardCharsets.UTF_8));
             if (!partial.renameTo(cache)) partial.delete();
-        } catch (Exception e) { android.util.Log.w("Bloodborne","driver catalog cache: "+e); } // only the cache is lost
+        } catch (Exception e) { android.util.Log.w("Dark Souls III","driver catalog cache: "+e); } // only the cache is lost
     }
 
     private static HttpURLConnection open(String address) throws IOException {
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
         c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent","Bloodborne-Android driver list");
+        c.setRequestProperty("User-Agent","ds3-native driver list");
         return c;
     }
 

@@ -224,7 +224,7 @@ public final class MainActivity extends Activity {
         });
         // Touches on the game display send no mouse input (the game is played with a controller).
         surface.setOnTouchListener((v,e) -> true);
-        status=text("Starting Bloodborne…",18,0xffc6ad76); status.setGravity(Gravity.CENTER);
+        status=text("Starting Dark Souls III…",18,0xffc6ad76); status.setGravity(Gravity.CENTER);
         screen.addView(status,frame(-1,-1,Gravity.CENTER));
         status.setClickable(false);
 
@@ -319,9 +319,9 @@ public final class MainActivity extends Activity {
         drawer.addView(body,new LinearLayout.LayoutParams(-1,0,1));
 
         // The game's weathered serif look: IM Fell English (OFL, res/font), the plain serif if it cannot load.
-        TextView title=text("Bloodborne",30,0xffe8dfc9); title.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        TextView title=text("Dark Souls III",30,0xffe8dfc9); title.setTypeface(Typeface.SERIF,Typeface.BOLD);
         try { title.setTypeface(getResources().getFont(getResources().getIdentifier("im_fell_english","font",getPackageName()))); }
-        catch (Exception ex) { android.util.Log.w("Bloodborne","title font: "+ex); }
+        catch (Exception ex) { android.util.Log.w("Dark Souls III","title font: "+ex); }
         title.setLetterSpacing(0.02f); title.setPadding(dp(10),0,0,0); title.setSingleLine(true);
         LinearLayout titleRow=new LinearLayout(this); titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(title,new LinearLayout.LayoutParams(0,-2,1)); // the pill sits at the right edge
@@ -347,8 +347,13 @@ public final class MainActivity extends Activity {
         atlasItem=menuItem("ic_map","Hunter's Atlas","",() -> { closeDrawer(); showAtlas(); });
         onlineItem=menuItem("ic_online","Online","",() -> { closeDrawer(); showOnline(); });
         nativeCpuItem=menuItem("ic_cpu","Native CPU (required)","",() -> { closeDrawer(); nativeCpu.show(); });
+        // ds3-native: Bloodborne-only features (cheats patch Bloodborne's code, Hunter's Atlas maps Bloodborne, the online
+        // servers are Bloodborne's): hidden for Dark Souls III.
+        cheatsItem.setVisibility(View.GONE);
+        atlasItem.setVisibility(View.GONE);
+        onlineItem.setVisibility(View.GONE);
         menuItem("ic_refresh","Restart game","Unsaved progress is lost",() -> new AlertDialog.Builder(this)
-            .setTitle("Restart Bloodborne?").setMessage("Any unsaved progress will be lost.")
+            .setTitle("Restart Dark Souls III?").setMessage("Any unsaved progress will be lost.")
             .setNegativeButton("Cancel",null).setPositiveButton("Restart",(dialog,which) -> restartGame()).show());
 
         section("Graphics");
@@ -390,7 +395,7 @@ public final class MainActivity extends Activity {
         menuItem("ic_restore","Restore saves","From a backup folder",() -> { closeDrawer(); askRestoreSaves(); });
         saveLocationItem=menuItem("ic_folder","Save location","",() -> { closeDrawer(); askSaveLocation(); });
         menuItem("ic_exit","Quit game",null,() -> new AlertDialog.Builder(this)
-            .setTitle("Quit Bloodborne?").setMessage("Any unsaved progress will be lost.")
+            .setTitle("Quit Dark Souls III?").setMessage("Any unsaved progress will be lost.")
             .setNegativeButton("Cancel",null).setPositiveButton("Quit",(dialog,which) -> finish()).show());
 
         section("App");
@@ -405,7 +410,7 @@ public final class MainActivity extends Activity {
         String version="";
         try { version=" "+getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
         catch (Exception ignored) {}
-        TextView about=text("Bloodborne for Android"+version,12,0xff8e9097);
+        TextView about=text("Dark Souls III for Android"+version,12,0xff8e9097);
         about.setPadding(dp(24),dp(8),dp(14),0);
         drawer.addView(about,new LinearLayout.LayoutParams(-1,-2));
         TextView credit=text("Dark Souls III port (github.com/kvse/4), based on Bloodborne-Android by ducvd89",10,0xff6f7178);
@@ -416,7 +421,7 @@ public final class MainActivity extends Activity {
     }
 
     private void restartGame() {
-        closeDrawer(); status.setText("Restarting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        closeDrawer(); status.setText("Restarting Dark Souls III…"); status.setVisibility(View.VISIBLE);
         worker.execute(() -> { stopGame(); startGame(); });
     }
 
@@ -437,7 +442,7 @@ public final class MainActivity extends Activity {
         pill.setFocusable(true); pill.setClickable(true);
         pill.setOnClickListener(v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://paypal.me/Ducvd89"))); }
-            catch (Exception ex) { android.util.Log.w("Bloodborne","donate link: "+ex); }
+            catch (Exception ex) { android.util.Log.w("Dark Souls III","donate link: "+ex); }
         });
         android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
         GradientDrawable lit=new GradientDrawable(); lit.setColor(0xffffdd00); lit.setCornerRadius(dp(8));
@@ -503,13 +508,9 @@ public final class MainActivity extends Activity {
     /** The rows' second lines: the current settings, read when the drawer opens. */
     private void refreshDrawer() {
         java.util.List<String> game=new java.util.ArrayList<>();
-        if ("1".equals(setting("skip_network_choice"))) game.add(online.playingOnline() ? "online screen shown" : "Offline start");
-        if ("1".equals(setting("skip_intro"))) game.add("no intros");
-        if ("1".equals(setting("debug_camera"))) game.add("free camera");
-        if ("1".equals(setting("debug_menu"))) game.add("debug menu");
         String language=setting("language");
         if (language!=null && !language.isEmpty() && !language.equals("1")) game.add(SettingsDialog.languageName(language));
-        setDetail(gameSettingsItem,game.isEmpty() ? "Online/offline screen shown" : String.join(" · ",game));
+        setDetail(gameSettingsItem,game.isEmpty() ? "Language" : String.join(" · ",game));
         java.util.List<String> cheats=new java.util.ArrayList<>();
         if ("1".equals(setting("cheat_health"))) cheats.add("infinite health");
         if ("1".equals(setting("cheat_items"))) cheats.add("infinite items");
@@ -588,7 +589,7 @@ public final class MainActivity extends Activity {
 
     // ---- the 2 s hold on the mini map that opens the full map (seen here, before any view, whatever the z-order) ----
     private static final long MINI_HOLD_MS=2000;
-    private static final String HT="Bloodborne";
+    private static final String HT="Dark Souls III";
     private boolean miniHolding, miniHoldSwallow;
     private int miniHoldPointer=-1;
     private float miniHoldX, miniHoldY;
@@ -1026,7 +1027,7 @@ public final class MainActivity extends Activity {
                 return f.getInt(p);
             } catch (ReflectiveOperationException | RuntimeException ignored) {}
         }
-        android.util.Log.w("Bloodborne","game pid unknown: "+text);
+        android.util.Log.w("Dark Souls III","game pid unknown: "+text);
         return 0;
     }
     /** The native code build ended (or the app came back after it ended) while its dialog is closed: the dialog opens at the end. */
@@ -1079,9 +1080,9 @@ public final class MainActivity extends Activity {
             RuntimeInstaller.ensure(this, new File(FILES), message -> main.post(() -> status.setText(message)));
             // The runtime brought bbport.default.ini: settings defaults apply before the game reads bbport.ini.
             try { SettingsDefaults.apply(new File(BASE)); main.post(() -> { if (drawerOpen) refreshDrawer(); }); }
-            catch (Exception ex) { android.util.Log.e("Bloodborne","default settings: "+ex); }
+            catch (Exception ex) { android.util.Log.e("Dark Souls III","default settings: "+ex); }
             if (!new File(BASE,"bionic/bin/bb-probe").canExecute() || !new File(BASE,"run-bionic.sh").isFile())
-                throw new java.io.IOException("The Bloodborne runtime is missing. Install the runtime bundle.");
+                throw new java.io.IOException("The Dark Souls III runtime is missing. Install the runtime bundle.");
             new File(FILES,"home/bbport").mkdirs();
             new File(FILES,"tmp").mkdirs();
             // No display server: the game presents through the app (BB_PRESENT_SOCKET, BbPresent).
@@ -1093,7 +1094,7 @@ public final class MainActivity extends Activity {
         if (destroyed || !holder.getSurface().isValid()) return;
         // Frames arrive as AHardwareBuffers on a socket (BbPresent).
         String result=BbPresent.start(holder,getFilesDir()+"/bbpresent.sock");
-        android.util.Log.i("Bloodborne",result);
+        android.util.Log.i("Dark Souls III",result);
         if (!result.startsWith("bridge running:")) { error(result); return; }
         if (game==null) worker.execute(() -> startGame());
         pollFrames();
@@ -1116,12 +1117,12 @@ public final class MainActivity extends Activity {
                 android.Manifest.permission.WRITE_EXTERNAL_STORAGE},REQUEST_STORAGE);
             return;
         }
-        status.setText(change ? "Choose the Bloodborne game folder." :
-            "Choose your Bloodborne game folder (e.g. CUSA03173, the folder with eboot.bin).");
+        status.setText(change ? "Choose the Dark Souls III game folder." :
+            "Choose your Dark Souls III game folder (e.g. CUSA07439, the folder with eboot.bin).");
         status.setVisibility(View.VISIBLE);
-        new AlertDialog.Builder(this).setTitle("Bloodborne game folder")
+        new AlertDialog.Builder(this).setTitle("Dark Souls III game folder")
             .setMessage("Select the extracted game folder (e.g. CUSA03173 or CUSA00900, which contains eboot.bin) or the folder "
-                +"that holds it, in your phone's storage.\n\nThe game runs as native code, which the Bloodborne Android Rebuild Tool builds "
+                +"that holds it, in your phone's storage.\n\nThe game runs as native code, which the ds3-native Rebuild Tool builds "
                 +"on a PC: the folder it makes holds the game and that code (aot/), and is the one to choose."
                 +(gameDir!=null ? "\n\nCurrent: "+gameDir : ""))
             .setPositiveButton("Choose folder",(d,w) -> {
@@ -1143,7 +1144,7 @@ public final class MainActivity extends Activity {
         if (code!=REQUEST_STORAGE) return;
         if (results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED) {
             if (hasGame()) startPending(); else askGameFolder(false);
-        } else error("Bloodborne needs storage access to read the game folder.");
+        } else error("Dark Souls III needs storage access to read the game folder.");
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
@@ -1176,7 +1177,7 @@ public final class MainActivity extends Activity {
         if (dir!=null && !isGame(dir))
             for (String serial : SERIALS) if (isGame(new File(dir,serial))) { dir=new File(dir,serial); break; }
         if (!isGame(dir)) {
-            new AlertDialog.Builder(this).setTitle("Not a Bloodborne folder")
+            new AlertDialog.Builder(this).setTitle("Not a Dark Souls III folder")
                 .setMessage((dir==null ? "That location" : dir.getPath())+" has no eboot.bin.")
                 .setPositiveButton("Choose again",(d,w) -> askGameFolder(gameDir!=null)).show();
             return;
@@ -1185,7 +1186,7 @@ public final class MainActivity extends Activity {
         gameDir=dir.getPath();
         neededShown.remove(gameDir); // chosen on purpose: the "Native code needed" dialog may show again for it
         getSharedPreferences("bloodborne",MODE_PRIVATE).edit().putString("game_dir",gameDir).apply();
-        status.setText("Starting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        status.setText("Starting Dark Souls III…"); status.setVisibility(View.VISIBLE);
         if (changed && game!=null) restartGame();
         else if (displayReady && game==null) worker.execute(() -> startGame()); // the message for missing native code was up: check again with this folder
         else startPending();
@@ -1194,7 +1195,7 @@ public final class MainActivity extends Activity {
     /** The Lossless.dll run-bionic.sh uses: the app's own copy (bbport/, from Steam or the picker), else one
      *  in the Bloodborne folder of shared storage. Null when there is none. */
     private File losslessDll() {
-        for (File dll:new File[]{new File(BASE,"Lossless.dll"),new File("/storage/emulated/0/Bloodborne/Lossless.dll")})
+        for (File dll:new File[]{new File(BASE,"Lossless.dll"),new File("/storage/emulated/0/DarkSoulsIII/Lossless.dll")})
             if (dll.isFile() && dll.length()>0) return dll;
         return null;
     }
@@ -1236,7 +1237,7 @@ public final class MainActivity extends Activity {
             } catch (Exception ex) {
                 part.delete();
                 problem=ex.getMessage()!=null ? ex.getMessage() : ex.toString();
-                android.util.Log.w("Bloodborne","Lossless.dll: "+ex);
+                android.util.Log.w("Dark Souls III","Lossless.dll: "+ex);
             }
             final String failure=problem;
             main.post(() -> {
@@ -1344,7 +1345,7 @@ public final class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle("Back up saves?")
-            .setMessage("Copies your saves to a new Bloodborne-saves-… folder in your Download folder.")
+            .setMessage("Copies your saves to a new ds3-native-saves-… folder in your Download folder.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Back up",(d,w) -> saveJob("Backing up saves…","Backup failed",false,() -> {
                 File dest=SaveBackup.backup(savesDir(),downloads(),new java.util.Date());
@@ -1355,7 +1356,7 @@ public final class MainActivity extends Activity {
     private void askRestoreSaves() {
         if (!saveStorage()) return;
         new AlertDialog.Builder(this).setTitle("Restore saves")
-            .setMessage("Choose a backup folder (Bloodborne-saves-… in Download) or a savedata folder. It replaces your current saves; "
+            .setMessage("Choose a backup folder (ds3-native-saves-… in Download) or a savedata folder. It replaces your current saves; "
                 +"those are backed up to Download first.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Choose folder",(d,w) -> {
@@ -1428,7 +1429,7 @@ public final class MainActivity extends Activity {
             if (wasRunning) stopGame();
             String message; boolean ok=true;
             try { message=job.call(); }
-            catch (Exception ex) { ok=false; message=ex.getMessage()==null ? ex.toString() : ex.getMessage(); android.util.Log.e("Bloodborne","saves: "+ex); }
+            catch (Exception ex) { ok=false; message=ex.getMessage()==null ? ex.toString() : ex.getMessage(); android.util.Log.e("Dark Souls III","saves: "+ex); }
             String text=message; boolean success=ok;
             main.post(() -> {
                 busy.dismiss();
@@ -1444,7 +1445,7 @@ public final class MainActivity extends Activity {
         gameDir=dir.getPath();
         neededShown.remove(gameDir);
         getSharedPreferences("bloodborne",MODE_PRIVATE).edit().putString("game_dir",gameDir).apply();
-        status.setText("Starting Bloodborne…"); status.setVisibility(View.VISIBLE);
+        status.setText("Starting Dark Souls III…"); status.setVisibility(View.VISIBLE);
         if (displayReady) restartGame(); else startPending(); // the display runs already when the game was stopped for the install
     }
     /** A storage folder of the picker (tree document "primary:Path" or "XXXX-XXXX:Path") as a path. */
@@ -1488,7 +1489,7 @@ public final class MainActivity extends Activity {
             main.post(() -> { if (!destroyed) toast("Native code imported from the game folder ("+String.format(java.util.Locale.ROOT,"%,d",result.info.unitCount)+" units)."); });
         } else if (result.kind==NativeCpu.SyncKind.FAILED && !result.problem.equals(nativeSyncShown)) {
             nativeSyncShown=result.problem;
-            android.util.Log.w("Bloodborne",result.problem);
+            android.util.Log.w("Dark Souls III",result.problem);
             main.post(() -> { if (!destroyed) toast(result.problem); });
         }
         return result;
@@ -1529,7 +1530,7 @@ public final class MainActivity extends Activity {
             view.setSelector(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_BROWSER));
             startActivity(view);
         } catch (Exception ex) {
-            android.util.Log.w("Bloodborne","default browser: "+ex);
+            android.util.Log.w("Dark Souls III","default browser: "+ex);
             openUrl(url);
         }
     }
@@ -1543,7 +1544,7 @@ public final class MainActivity extends Activity {
             @Override public void stopGame(Runnable after) { worker.execute(() -> { MainActivity.this.stopGame(); main.post(() -> { if (!destroyed) after.run(); }); }); }
             @Override public void startGame() {
                 if (destroyed || !displayReady) return;
-                status.setText("Starting Bloodborne\u2026"); status.setVisibility(View.VISIBLE);
+                status.setText("Starting Dark Souls III\u2026"); status.setVisibility(View.VISIBLE);
                 worker.execute(() -> { if (game!=null) MainActivity.this.stopGame(); MainActivity.this.startGame(); });
             }
             @Override public void recheck() {
@@ -1559,7 +1560,7 @@ public final class MainActivity extends Activity {
     /** The library was imported or removed in the Native CPU page: the game starts when it fits and nothing runs, else the message shows. */
     private void nativeCodeChanged() {
         if (destroyed || !displayReady || game!=null || !hasGame()) return;
-        status.setText("Starting Bloodborne\u2026"); status.setVisibility(View.VISIBLE);
+        status.setText("Starting Dark Souls III\u2026"); status.setVisibility(View.VISIBLE);
         worker.execute(() -> startGame());
     }
     private GameInstaller.Host modsHost() {
@@ -1567,7 +1568,7 @@ public final class MainActivity extends Activity {
             @Override public ModManager manager() { return modManager(); }
             @Override public PkgInstaller pkgInstaller() throws java.io.IOException {
                 ensureRuntime();
-                return new PkgInstaller(new File(BASE,"bionic/bin/ps4-pkg-tool"),line -> android.util.Log.i("Bloodborne-pkg",line));
+                return new PkgInstaller(new File(BASE,"bionic/bin/ps4-pkg-tool"),line -> android.util.Log.i("ds3-native-pkg",line));
             }
             @Override public File pathOf(android.net.Uri document) { return MainActivity.this.pathOf(document); }
             @Override public boolean hasStorage() {
@@ -1655,7 +1656,7 @@ public final class MainActivity extends Activity {
         try {
             android.app.GameManager gm=getSystemService(android.app.GameManager.class);
             if (gm!=null) gm.setGameState(new android.app.GameState(loading,mode));
-        } catch (RuntimeException e) { android.util.Log.w("Bloodborne","GameManager.setGameState: "+e); }
+        } catch (RuntimeException e) { android.util.Log.w("Dark Souls III","GameManager.setGameState: "+e); }
     }
 
     /** The game's text dialog (the character name, BB_IME_FILE in run-bionic.sh): shown here with the
@@ -1669,7 +1670,7 @@ public final class MainActivity extends Activity {
                 String title=r.readLine(), initial=r.readLine();
                 request.delete();
                 showIme(Math.max(1,max),title==null ? "" : title,initial==null ? "" : initial);
-            } catch (Exception ex) { android.util.Log.e("Bloodborne","text request: "+ex); request.delete(); }
+            } catch (Exception ex) { android.util.Log.e("Dark Souls III","text request: "+ex); request.delete(); }
         }
         main.postDelayed(this::pollIme,250);
     }
@@ -1699,8 +1700,8 @@ public final class MainActivity extends Activity {
         File temporary=new File(BASE,"ime.request.result.tmp"), result=new File(BASE,"ime.request.result");
         try (java.io.Writer w=new java.io.OutputStreamWriter(new java.io.FileOutputStream(temporary),"UTF-8")) {
             w.write((ok ? "ok" : "cancel")+"\n"+value.replace('\n',' ')+"\n");
-        } catch (Exception ex) { android.util.Log.e("Bloodborne","text answer: "+ex); return; }
-        if (!temporary.renameTo(result)) android.util.Log.e("Bloodborne","text answer: rename failed");
+        } catch (Exception ex) { android.util.Log.e("Dark Souls III","text answer: "+ex); return; }
+        if (!temporary.renameTo(result)) android.util.Log.e("Dark Souls III","text answer: rename failed");
     }
     // ---- GPU driver: the phone's own or one installed from a zip (DriverManager, run-bionic.sh) ----
     private void showDrivers() {
@@ -1839,7 +1840,7 @@ public final class MainActivity extends Activity {
                 installed=drivers.install(in,name);
             } catch (Exception ex) {
                 failure=ex.getMessage()!=null ? ex.getMessage() : ex.toString();
-                android.util.Log.e("Bloodborne","driver install: "+ex);
+                android.util.Log.e("Dark Souls III","driver install: "+ex);
             }
             DriverManager.Driver result=installed; String problem=failure;
             main.post(() -> {
@@ -1879,7 +1880,7 @@ public final class MainActivity extends Activity {
     private void toast(String message) { android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show(); }
     private void askRestart(String driver) {
         if (!displayReady) return; // the game has not started: it starts with this driver
-        new AlertDialog.Builder(this).setTitle("Restart Bloodborne?")
+        new AlertDialog.Builder(this).setTitle("Restart Dark Souls III?")
             .setMessage("The game uses "+driver+" after a restart. Any unsaved progress will be lost.")
             .setNegativeButton("Later",null).setPositiveButton("Restart",(d,w) -> restartGame())
             .setOnDismissListener(d -> immersive()).show();
@@ -1937,7 +1938,7 @@ public final class MainActivity extends Activity {
         final NativeCpu.State native_=nativeCpu.startState();
         final String blocker=native_.blocker();
         if (blocker!=null) {
-            android.util.Log.w("Bloodborne","native code: "+blocker);
+            android.util.Log.w("Dark Souls III","native code: "+blocker);
             final String folder=gameDir;
             final NativeCpu.Needed needed=NativeCpu.needed(folder==null ? null : new File(folder),synced,native_);
             main.post(() -> {
@@ -1966,7 +1967,7 @@ public final class MainActivity extends Activity {
             // The game folder with the mods merged over it: the launch script takes it from BB_APP0_DIR.
             java.util.List<String> modsLog=new java.util.ArrayList<>();
             String app0=prepareMods(modsLog);
-            for (String line:modsLog) android.util.Log.i("Bloodborne",line);
+            for (String line:modsLog) android.util.Log.i("Dark Souls III",line);
             java.util.List<String> extra=new java.util.ArrayList<>();
             if (app0!=null) extra.add("BB_APP0_DIR="+app0);
             // The map: where the game writes its state for the second screen (BB_ATLAS_FILE) and the flags it is asked for.
@@ -1979,7 +1980,7 @@ public final class MainActivity extends Activity {
                 AutoDriver.Result auto=AutoDriver.resolve(this,drivers,gpu(),Build.VERSION.SDK_INT,
                     message -> main.post(() -> { if (!destroyed) { status.setText(message); status.setVisibility(View.VISIBLE); } }));
                 autoLine=auto.line; modsLog.add(auto.line);
-                android.util.Log.i("Bloodborne",auto.line);
+                android.util.Log.i("Dark Souls III",auto.line);
                 extra.add("BB_GPU_DRIVER="+(auto.id==null ? "system" : auto.id));
                 extra.add("BB_GPU_DRIVER_WHY="+auto.line);
                 if (auto.notice!=null && !autoNoticeShown) { autoNoticeShown=true; main.post(() -> { if (!destroyed) toast(auto.notice); }); }
@@ -2032,7 +2033,7 @@ public final class MainActivity extends Activity {
                     // interrupted then, after the next game started. Only the current game's errors show.
                     if (!destroyed && game==launched) error(ex.toString());
                 }
-            },"Bloodborne-log"); log.setDaemon(true); log.start();
+            },"ds3-native-log"); log.setDaemon(true); log.start();
         } catch (Exception ex) { error(ex.toString()); }
     }
     /** Whether a game log line points at the GPU driver: the GPU lost the device (a hang or a driver fault), the
@@ -2048,7 +2049,7 @@ public final class MainActivity extends Activity {
     }
     private void error(String message) {
         hadError=true;
-        android.util.Log.e("Bloodborne",message);
+        android.util.Log.e("Dark Souls III",message);
         main.post(() -> { if (!destroyed) { status.setText(message+"\nMenu \u2192 Report a problem saves the logs."); status.setVisibility(View.VISIBLE); } });
     }
     private void stopGame() {

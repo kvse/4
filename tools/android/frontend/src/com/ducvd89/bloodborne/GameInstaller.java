@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *  activity starts it. */
 final class GameInstaller {
     static final int REQUEST_PKG=7, REQUEST_DEST=8;
-    static final String DEFAULT_DEST="/storage/emulated/0/Bloodborne";
+    static final String DEFAULT_DEST="/storage/emulated/0/DarkSoulsIII";
     /** A PKG whose path cannot be read is copied only when it is smaller than this. */
     static final long COPY_LIMIT=1L<<30;
 
@@ -213,7 +213,7 @@ final class GameInstaller {
             } catch (CancellationException e) { cancelled=true;
             } catch (Exception e) {
                 failure=e.getMessage()!=null ? e.getMessage() : e.toString();
-                android.util.Log.e("Bloodborne","game install: "+e);
+                android.util.Log.e("Dark Souls III","game install: "+e);
             } finally { if (temporary && !(result!=null && result.damaged!=null)) pkg.delete(); } // a damaged one is kept for "Install anyway"
             PkgInstaller.GameResult o=result; String problem=failure; boolean stop=cancelled;
             main.post(() -> {
@@ -240,7 +240,7 @@ final class GameInstaller {
         // Not ready: the install found an older version (the base game, or an update before 1.09).
         String title=o.titleId==null ? "" : o.titleId;
         String version=o.appVer==null ? "" : o.appVer.replaceFirst("^0(?=\\d)","");
-        String what="Installed: Bloodborne"+(title.isEmpty() ? "" : " "+title)
+        String what="Installed: Dark Souls III"+(title.isEmpty() ? "" : " "+title)
             +", version "+(version.isEmpty() ? "unknown" : version)+(where.isEmpty() ? "" : "\nin "+where)+".";
         new AlertDialog.Builder(activity).setTitle("Update 1.09 needed")
             .setMessage(what+"\n\nThe game runs only with version 1.09: install the 1.09 update PKG to play.")

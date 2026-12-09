@@ -65,7 +65,7 @@ final class UpdateCatalog {
             if (release==null || release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
             Matcher tag=TAG.matcher(text(release,"tag_name"));
             if (!tag.matches()) continue;
-            String version=tag.group(1), name="Bloodborne-"+version+".apk";
+            String version=tag.group(1), name="Dark Souls III-"+version+".apk";
             if (best!=null && compare(version,best.version)<=0) continue;
             JSONArray assets=release.optJSONArray("assets");
             String url="", digest="", shaUrl="";
@@ -138,7 +138,7 @@ final class UpdateCatalog {
     private static HttpURLConnection open(String address) throws IOException {
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
         c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent","Bloodborne-Android update check");
+        c.setRequestProperty("User-Agent","ds3-native update check");
         return c;
     }
 }

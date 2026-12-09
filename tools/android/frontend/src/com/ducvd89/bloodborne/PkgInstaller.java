@@ -317,7 +317,7 @@ final class PkgInstaller {
         if (title == null) title = contentId.length() > 7 ? contentId.substring(7, Math.min(16, contentId.length())) : "";
         String version = Sfo.text(sfo, "APP_VER");
         if (!ModLoader.SERIALS.contains(title) || (version != null && !version.equals(MOD_VERSION)))
-            return "This PKG is for " + title + " version " + (version == null ? "?" : version) + "; only Bloodborne 1.09 mods are supported";
+            return "This PKG is for " + title + " version " + (version == null ? "?" : version) + "; only Dark Souls III 01.03 mods are supported";
         return null;
     }
 
@@ -556,7 +556,7 @@ final class PkgInstaller {
         result.titleId = title;
         result.category = "gd".equals(category) || "gp".equals(category) ? category : null;
         result.appVer = Sfo.text(sfo, "APP_VER");
-        if (!ModLoader.SERIALS.contains(title)) throw new Failure("This PKG is for " + title + ", which isn't a Bloodborne release bbport supports");
+        if (!ModLoader.SERIALS.contains(title)) throw new Failure("This PKG is for " + title + ", which isn't a Dark Souls III release bbport supports");
         if (!"gd".equals(category) && !"gp".equals(category))
             throw new Failure("This PKG is " + (category == null ? "unknown" : category) + " content; only the game (gd) and its update (gp) can be installed");
         return new String[]{title, category};

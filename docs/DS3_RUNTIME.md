@@ -84,6 +84,18 @@ literal scoped strings too, 564 of DS3's 621 host imports were already there; `s
 
 Host tests: zlib round trip through the guest API, UTC -> local -> UTC, the unwind lookup on a synthetic module.
 
+## Main menu reached (2026-12-09, build 8beecd8 + the jump-table library)
+
+DS3 booted to its main menu on the Thor. Creating a save failed: `sceSaveDataInitialize3` and `sceSaveDataMount2`
+were implemented by name but unreachable, because `runtime_symbol` only knew the NIDs Bloodborne imported
+(`import_names.inc`), so the game wrote to `/userdata0010` with no mount. `tools/ds3/gen_import_names.py` writes
+`src/ds3_import_names.inc` (6 save-data names, the SaveDataMemory2 calls among them), which `runtime_symbol` searches
+after Bloodborne's table.
+
+Resolution: DS3 renders at a fixed 1920x1080 (it never asks VideoOut for the resolution); Bloodborne's scene-size
+patch checks its own bytes and stays out. 720p needs a DS3 patch where the game sets its render size, compiled into
+the library as a variant (one candidate: the only 1920/1080 immediate pair, a call at +0x15db0ce), tested on the Thor.
+
 ## App identity and signing
 
 - Package `com.ds3.native`, label "Dark Souls III", versionCode fixed at 1 (any build installs over any other, older

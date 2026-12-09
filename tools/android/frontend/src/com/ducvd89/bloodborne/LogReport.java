@@ -106,7 +106,7 @@ final class LogReport {
             Files.copy(result.zip.toPath(),dest.toPath());
             result.saved=dest;
         } catch (IOException | RuntimeException e) {
-            android.util.Log.w("Bloodborne","report: Download copy: "+e);
+            android.util.Log.w("Dark Souls III","report: Download copy: "+e);
             result.saveProblem=e.getMessage()==null ? e.toString() : e.getMessage();
         }
         return result;
@@ -173,7 +173,7 @@ final class LogReport {
                 return line.trim();
             } finally { p.destroyForcibly(); }
         } catch (Exception ex) {
-            android.util.Log.w("Bloodborne","GPU detection: "+ex);
+            android.util.Log.w("Dark Souls III","GPU detection: "+ex);
             return null;
         }
     }
@@ -239,7 +239,7 @@ final class LogReport {
             if (p.exitValue()!=0 && lines.isEmpty()) throw new IOException("logcat exited with "+p.exitValue());
             note="logcat.txt, "+lines.size()+" lines"+(cut ? " (cut to the last 4 MB)" : "");
         } catch (Exception e) {
-            android.util.Log.w("Bloodborne","report: logcat: "+e);
+            android.util.Log.w("Dark Souls III","report: logcat: "+e);
             note="could not be read ("+e+")";
             lines.clear(); lines.add("logcat could not be read: "+e); cut=false;
         } finally { if (p!=null) p.destroyForcibly(); }

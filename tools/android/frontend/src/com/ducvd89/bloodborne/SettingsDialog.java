@@ -86,30 +86,13 @@ final class SettingsDialog {
         }
         return list;
     }
-    private static final String[][] EFFECTS={
-        {"effect_chromatic_aberration","Chromatic aberration","1"},
-        {"effect_dof","Depth of field","1"},
-        {"effect_motion_blur","Motion blur","1"},
-        {"effect_ssao","Ambient occlusion (SSAO)","1"},
-        {"effect_game_aa","Game's own anti-aliasing","1"},
-        {"effect_dynamic_shadows","Shadows from dynamic lights","1"},
-        {"effect_ssr","Screen-space reflections (not in the original)","0"},
-    };
+    private static final String[][] EFFECTS={};  // ds3-native: Bloodborne code patches, none for Dark Souls III yet
     // FSR 4 (INT8) is not offered: ~470 ms a frame and a black scene on the Adreno 740 (run-bionic.sh).
     /** Game settings: the game patches run-bionic.sh applies at start (patch-parts), as upstream's
      *  System menu pages and launcher offer them: {key, title, note, default}. */
-    private static final String[][] GAME_PATCHES={
-        {"skip_network_choice","Skip the online/offline screen","Start straight at the main menu, offline. Leave off to choose online play at the title screen.","0"},
-        {"skip_intro","Skip startup intros","The logos and intro movie at start","0"},
-        {"debug_camera","Free camera","Toggle it with Cross + L3","0"},
-        {"debug_menu","Debug menu","The game's own debug menu; needs its font files","0"},
-    };
+    private static final String[][] GAME_PATCHES={};  // ds3-native: Bloodborne code patches, none for Dark Souls III yet
     /** Cheats: code hooks of the game applied at start (build_patch_parts.py, run-bionic.sh). */
-    private static final String[][] CHEATS={
-        {"cheat_health","Infinite health","Your HP refills to full every frame","0"},
-        {"cheat_items","Infinite blood vials and items","Using a blood vial, bullet or other item leaves its count as it was "
-            +"(items moved to storage or given away stay too)","0"},
-    };
+    private static final String[][] CHEATS={};  // ds3-native: Bloodborne code patches, none for Dark Souls III yet
     private static final String[] UPSCALER_VALUES={"off","fsr3","gsr2"};
     private static final String[] UPSCALER_NAMES={"Off","FSR 3.1",
         "Snapdragon GSR 2\nQualcomm's upscaler made for Adreno; lighter than FSR 3.1"};
@@ -162,7 +145,7 @@ final class SettingsDialog {
                 int eq=line.indexOf('=');
                 if (eq>0 && !line.startsWith("#")) values.put(line.substring(0,eq).trim(),line.substring(eq+1).trim());
             }
-        } catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); }
+        } catch (Exception ex) { android.util.Log.e("Dark Souls III","settings: "+ex); }
     }
     /** Changed keys replace their lines; new keys are appended. Written whole and synced, then renamed. */
     private boolean save(Map<String,String> changed) {
@@ -176,7 +159,7 @@ final class SettingsDialog {
         }
         for (Map.Entry<String,String> e:pending.entrySet()) out.add(e.getKey()+"="+e.getValue());
         try { SafeWrite.writeLines(file,out); }
-        catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); return false; }
+        catch (Exception ex) { android.util.Log.e("Dark Souls III","settings: "+ex); return false; }
         return true;
     }
     /** One setting, written at once (the GPU driver menu). Before the first start the file is
@@ -190,7 +173,7 @@ final class SettingsDialog {
         SafeWrite.repair(file); // all NUL bytes: missing, so the defaults below
         if (!file.isFile() && defaults.isFile())
             try { SafeWrite.write(file,java.nio.file.Files.readAllBytes(defaults.toPath())); }
-            catch (Exception ex) { android.util.Log.e("Bloodborne","settings: "+ex); }
+            catch (Exception ex) { android.util.Log.e("Dark Souls III","settings: "+ex); }
         load(); return save(changed);
     }
     /** The settings as they are in the file now. */
@@ -392,14 +375,12 @@ final class SettingsDialog {
         };
         for (Switch c:cores) c.setOnCheckedChangeListener(keepOne);
 
-        heading(box,"Game effects");
+        if (EFFECTS.length>0) heading(box,"Game effects");
         final Switch[] effects=new Switch[EFFECTS.length];
         for (int i=0;i<EFFECTS.length;++i) effects[i]=toggle(box,EFFECTS[i][1],"1".equals(get(EFFECTS[i][0],EFFECTS[i][2])));
 
-        heading(box,"Model detail");
-        int lod=1;
-        for (int i=0;i<LOD_VALUES.length;++i) if (LOD_VALUES[i].equals(get("model_lod","0"))) lod=i;
-        final RadioGroup lods=choices(box,LOD_NAMES,lod);
+        // ds3-native: model detail is a Bloodborne code patch; not offered for Dark Souls III.
+        final RadioGroup lods=null;
 
         heading(box,"Texture quality");
         final RadioGroup textures=choices(box,TEXTURE_NAMES,indexOf(TEXTURE_VALUES,get("texture_quality","auto"),0));
@@ -427,7 +408,7 @@ final class SettingsDialog {
                 changed.put("sharpness",String.format(Locale.ROOT,"%.2f",sharpness.getProgress()/100f));
                 changed.put("show_fps",fps.isChecked() ? "1" : "0");
                 for (int i=0;i<EFFECTS.length;++i) changed.put(EFFECTS[i][0],effects[i].isChecked() ? "1" : "0");
-                changed.put("model_lod",LOD_VALUES[Math.max(0,checkedIndex(lods))]);
+                if (lods!=null) changed.put("model_lod",LOD_VALUES[Math.max(0,checkedIndex(lods))]);
                 changed.put("texture_quality",TEXTURE_VALUES[Math.max(0,checkedIndex(textures))]);
                 apply(changed);
             }).show();
@@ -472,7 +453,7 @@ final class SettingsDialog {
         heading(box,"Language");
         final RadioGroup langs=choices(box,LANG_NAMES,indexOf(LANG_VALUES,get("language","1"),0));
         TextView restartNote=new TextView(activity); restartNote.setTextSize(13); restartNote.setAlpha(0.7f);
-        restartNote.setText("These are patches to the game, and its language: Apply restarts it (unsaved progress is lost).");
+        restartNote.setText("The game's language: Apply restarts it (unsaved progress is lost).");
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
@@ -512,7 +493,7 @@ final class SettingsDialog {
             box.addView(note);
         }
         TextView restartNote=new TextView(activity); restartNote.setTextSize(13); restartNote.setAlpha(0.7f);
-        restartNote.setText("For Bloodborne 1.09 offline play. They switch at once, while you play.");
+        restartNote.setText("For Dark Souls III 01.03 offline play. They switch at once, while you play.");
         restartNote.setPadding(0,dp(8),0,0);
         box.addView(restartNote);
         ScrollView scroll=new ScrollView(activity); scroll.addView(box);
@@ -532,7 +513,7 @@ final class SettingsDialog {
     /** "10": infinite health on, items off (run-bionic.sh's BB_CHEATS_FILE), written whole and synced, then renamed. */
     private static boolean writeCheatState(File state,boolean health,boolean items) {
         try { SafeWrite.write(state,(health ? "1" : "0")+(items ? "1" : "0")+"\n"); }
-        catch (Exception ex) { android.util.Log.e("Bloodborne","cheats: "+ex); return false; }
+        catch (Exception ex) { android.util.Log.e("Dark Souls III","cheats: "+ex); return false; }
         return true;
     }
 }
