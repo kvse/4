@@ -117,7 +117,7 @@ public final class AotBuildTest {
         check(AotBuild.nonLittleCores(new long[0]) == 1 && AotBuild.nonLittleCores(new long[]{0, 0, 0, 0}) == 4, "unknown speeds: all cores, at least 1");
         long gb = 1048576;
         check(AotBuild.chooseJobs(5, 8 * gb) == 4, "plenty of memory: 4 jobs");
-        check(AotBuild.chooseJobs(5, (long) (4.6 * gb)) == 4 && AotBuild.chooseJobs(5, (long) (4.1 * gb)) == 3, "memory limits the jobs: (avail - 1 GB) / 0.8 GB");
+        check(AotBuild.chooseJobs(5, (long) (5.6 * gb)) == 4 && AotBuild.chooseJobs(5, (long) (4.6 * gb)) == 3, "memory limits the jobs: (avail - 1.5 GB) / 1 GB");
         check(AotBuild.chooseJobs(2, 12 * gb) == 2 && AotBuild.chooseJobs(1, 12 * gb) == 1, "few big cores: fewer jobs");
         check(AotBuild.chooseJobs(5, gb) == 1 && AotBuild.chooseJobs(5, 0) == 1, "at least one job");
         check(near(AotBuild.ramNeededGb(4), 3.7, 1e-9), "4 jobs need 3.7 GB (measured peak 3.8 GB)");

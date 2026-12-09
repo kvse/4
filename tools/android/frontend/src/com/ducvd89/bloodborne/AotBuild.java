@@ -254,10 +254,11 @@ final class AotBuild {
         return Math.max(1, n);
     }
 
-    /** min(4, non-little cores, floor((MemAvailable - 1 GB) / 0.8 GB)), at least 1. */
+    /** min(4, non-little cores, floor((MemAvailable - 1.5 GB) / 1 GB)), at least 1. ds3-native: DS3's shards are larger than Bloodborne's
+     *  (27201 built-in entries, 2304 granular functions); 4 jobs with 4.5 GB free let Android stop the app on the 8 GB AYN Thor. */
     static int chooseJobs(int nonLittle, long memAvailableKb) {
         double gb = memAvailableKb / 1048576.0;
-        int byRam = (int) Math.floor((gb - 1.0) / RAM_PER_JOB_GB);
+        int byRam = (int) Math.floor((gb - 1.5) / 1.0);
         return Math.max(1, Math.min(MAX_JOBS, Math.min(nonLittle, byRam)));
     }
 

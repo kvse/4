@@ -225,8 +225,15 @@ public final class AotBuildService extends Service {
         File logFile = new File(logs, "aot-build.log");
         if (logFile.length() > (2L << 20)) logFile.delete(); // one log of the last builds (a resume appends), started again past 2 MB
         try (PrintWriter log = new PrintWriter(new java.io.OutputStreamWriter(new FileOutputStream(logFile, true), StandardCharsets.UTF_8))) {
-            log.println("---- " + new java.util.Date() + " build, " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", jobs " + jobs);
-            runBuild(base, gameDir, jobs, log);
+            // ds3-native: a build the app never saw end (no exit line) means Android stopped the whole app, the service with it.
+            File running = new File(base, "aot-build.running");
+            if (running.isFile()) log.println("(the previous build, started " + String.valueOf(AotBuild.readText(running)).trim() + ", stopped without finishing: Android stopped the app,"
+                + " most likely its memory manager, or the app was closed; the shards it finished are kept)");
+            log.println("---- " + new java.util.Date() + " build, " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", jobs " + jobs
+                + ", MemAvailable " + (AotBuild.memAvailableKb(new File("/proc/meminfo")) >> 10) + " MB");
+            try (java.io.FileWriter w = new java.io.FileWriter(running)) { w.write(new java.util.Date().toString()); } catch (IOException ignored) {}
+            try { runBuild(base, gameDir, jobs, log); }
+            finally { running.delete(); }
         }
     }
 
@@ -296,7 +303,7 @@ public final class AotBuildService extends Service {
         child = p;
         if (cancelRequested) terminate(p);
         final int pid = AotBuild.pidOf(p);
-        Monitor monitor = new Monitor(pid, tracker, eta, t0);
+        Monitor monitor = new Monitor(pid, tracker, eta, t0, log, work);
         monitor.start();
         ArrayDeque<String> tail = new ArrayDeque<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -390,9 +397,10 @@ public final class AotBuildService extends Service {
     /** Once a second (and after a progress line): the bar, the time left, the temperature, the charger, the tool's memory; the notification. */
     private final class Monitor {
         private final int pid; private final AotBuild.Tracker tracker; private final AotBuild.Eta eta; private final long t0;
-        private volatile boolean stop; private final Thread thread; private long hotSince = -1, lastNotify, lastPublish; private int lastPercent = -1;
-        Monitor(int pid, AotBuild.Tracker tracker, AotBuild.Eta eta, long t0) {
-            this.pid = pid; this.tracker = tracker; this.eta = eta; this.t0 = t0;
+        private volatile boolean stop; private final Thread thread; private long hotSince = -1, lastNotify, lastPublish, lastLog; private int lastPercent = -1;
+        private final PrintWriter log; private final File work;
+        Monitor(int pid, AotBuild.Tracker tracker, AotBuild.Eta eta, long t0, PrintWriter log, File work) {
+            this.pid = pid; this.tracker = tracker; this.eta = eta; this.t0 = t0; this.log = log; this.work = work; this.lastLog = t0;
             thread = new Thread(() -> {
                 while (!stop) {
                     changed();
@@ -421,6 +429,16 @@ public final class AotBuildService extends Service {
                 charging = plugged != 0;
                 int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
                 if (level >= 0 && scale > 0) pct = level * 100 / scale;
+            }
+            // ds3-native: every 30 s into aot-build.log, so a build stopped from outside shows how far it got and what memory was left.
+            if (now - lastLog >= 30000) {
+                lastLog = now;
+                synchronized (log) {
+                    log.println(String.format(java.util.Locale.ROOT, "%s %s %.0f%%, %d of 64 shards done, build program %d MB, MemAvailable %d MB, CPU %.0f C%s",
+                        AotBuild.clock(now - t0), stage, fraction * 100, AotBuild.shardsDone(work), rss >> 10,
+                        AotBuild.memAvailableKb(new File("/proc/meminfo")) >> 10, temp, charging ? ", charging" : ""));
+                    log.flush();
+                }
             }
             final boolean ch = charging; final int bp = pct; final double remaining = eta.remaining(fraction);
             final boolean hot = hotSince >= 0 && now - hotSince >= 30000;
