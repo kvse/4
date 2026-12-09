@@ -26,7 +26,8 @@ from pathlib import Path
 from PIL import Image
 out = Path(sys.argv[1])
 icon = Path('game/CUSA03173/sce_sys/icon0.dds')
-if os.environ.get('BB_RUNTIME_ARCHIVE') and not icon.exists():
+# DS3 port: without the icon the app keeps its own drawable (CI builds have no game files).
+if os.environ.get('BB_REQUIRE_GAME_ICON') == '1' and not icon.exists():
     raise SystemExit('Release build needs the user-owned game icon at game/CUSA03173/sce_sys/icon0.dds')
 if icon.exists():
     (out/'res/drawable/icon.xml').unlink(missing_ok=True)

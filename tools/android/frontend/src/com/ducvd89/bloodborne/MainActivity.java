@@ -408,7 +408,7 @@ public final class MainActivity extends Activity {
         TextView about=text("Bloodborne for Android"+version,12,0xff8e9097);
         about.setPadding(dp(24),dp(8),dp(14),0);
         drawer.addView(about,new LinearLayout.LayoutParams(-1,-2));
-        TextView credit=text("by ducvd89@gmail.com\ngithub.com/ducvd89/Bloodborne-Android",10,0xff6f7178);
+        TextView credit=text("Dark Souls III port (github.com/kvse/4), based on Bloodborne-Android by ducvd89",10,0xff6f7178);
         credit.setPadding(dp(24),dp(2),dp(14),dp(14));
         drawer.addView(credit,new LinearLayout.LayoutParams(-1,-2));
         screen.addView(drawer,frame(dp(320),-1,Gravity.LEFT));
@@ -1101,8 +1101,7 @@ public final class MainActivity extends Activity {
     }
     // ---- Game folder: the extracted game (any retail release with 1.09) in shared storage ----
     /** The retail releases' folder names (scripts/game_check.py SUPPORTED_TITLES): one 1.09 executable. */
-    private static final String[] SERIALS={"CUSA03173","CUSA00900","CUSA00207","CUSA00208","CUSA00299",
-        "CUSA01363","CUSA03179","CUSA03014","CUSA03023"};
+    private static final String[] SERIALS={"CUSA07439"};  // DS3 port
     private static boolean isGame(File dir) { return dir!=null && new File(dir,"eboot.bin").isFile(); }
     private boolean hasGame() {
         if (Build.VERSION.SDK_INT>=23 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)

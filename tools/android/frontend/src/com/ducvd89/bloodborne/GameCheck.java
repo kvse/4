@@ -27,14 +27,14 @@ import java.util.zip.Inflater;
 final class GameCheck {
     private GameCheck() {}
 
-    static final List<String> SUPPORTED_TITLES = Collections.unmodifiableList(Arrays.asList("CUSA00900", "CUSA00207",
-        "CUSA00208", "CUSA00299", "CUSA01363", "CUSA03179", "CUSA03173", "CUSA03014", "CUSA03023"));
-    static final String SUPPORTED_VERSION = "01.09";
-    static final String SUPPORTED_IMAGE = "071df19c8880086d97182dbc057bc8cb37badaca57d9112683836b24a0444c0a";
+    /** DS3 port: Dark Souls III: The Fire Fades Edition (EU, CUSA07439) with update 01.03 merged in (kvse/3 game_check). */
+    static final List<String> SUPPORTED_TITLES = Collections.unmodifiableList(Arrays.asList("CUSA07439"));
+    static final String SUPPORTED_VERSION = "01.03";
+    static final String SUPPORTED_IMAGE = "0b1b913d716014f5eab596a5c0ae6b5db1361c53a557575487f27ccd83bb3c1e";
     /** The 1.09 executable with Lance McDonald's 60 fps patch applied to it, as some dumps ship it (seen on US
      *  CUSA00900): one of its edits inverts a branch in the menu code (+0xf6d90d) and the gestures menu crashes the
      *  game. bbport has its own 60 fps; the clean 1.09 eboot.bin is needed. */
-    static final String LANCE_60FPS_IMAGE = "bbc91f4dff6bc3118b039464289e39878a8fdfc802a07fab9d5fe84d935a676f";
+    static final String LANCE_60FPS_IMAGE = "";  // DS3 port: no known patched eboot (Bloodborne-only check)
     /** The game loads these first; a broken extraction damages most files, these among them. */
     static final String CHECKED_FOLDER = "dvdroot_ps4/shader";
 
@@ -298,7 +298,7 @@ final class GameCheck {
         } catch (IOException | Unreadable e) {
             return new Found("unreadable", title, version);
         }
-        if (imageHash.equals(lance)) return new Found("patched_eboot", title, version);
+        if (lance != null && !lance.isEmpty() && imageHash.equals(lance)) return new Found("patched_eboot", title, version);
         if (!SUPPORTED_TITLES.contains(title)) return new Found("other_title", title, version);
         if (!version.equals(SUPPORTED_VERSION)) return new Found("missing_update", title, version);
         return new Found("wrong_eboot", title, version);
@@ -308,19 +308,19 @@ final class GameCheck {
     static String explain(Found found) {
         String f = "Found " + found.title + " version " + found.version + " (sce_sys/param.sfo).";
         switch (found.kind) {
-            case "missing_update": return f + " bbport needs the 1.09 update merged into the game folder: copy "
-                + "everything from the dumped 1.09 update (e.g. CUSA03173-patch) into the "
+            case "missing_update": return f + " Dark Souls III needs the 01.03 update merged into the game folder: copy "
+                + "everything from the dumped 01.03 update (e.g. CUSA07439-patch) into the "
                 + "game folder, replacing files (eboot.bin and sce_sys too).";
-            case "wrong_eboot": return f + " param.sfo is from 1.09 but eboot.bin is not: copy eboot.bin from "
-                + "the dumped 1.09 update into the game folder, replacing the old one.";
+            case "wrong_eboot": return f + " param.sfo is from 01.03 but eboot.bin is not: copy eboot.bin from "
+                + "the dumped 01.03 update into the game folder, replacing the old one.";
             case "patched_eboot": return f + " This eboot.bin has the 60 fps patch by Lance McDonald applied "
                 + "to it, which crashes the game when the gestures menu opens (bbport has its "
-                + "own 60 fps): copy eboot.bin from a clean dump of the 1.09 update into the "
+                + "own 60 fps): copy eboot.bin from a clean dump of the 01.03 update into the "
                 + "game folder, replacing this one.";
-            case "other_title": return f + " This is not a retail release of Bloodborne: bbport runs Bloodborne "
-                + "(any region, The Old Hunters editions too) with update 1.09.";
+            case "other_title": return f + " This is not a supported release: this port runs Dark Souls III: The Fire Fades "
+                + "Edition (EU, CUSA07439) with update 01.03.";
             case "unreadable": return f + " eboot.bin could not be read as a decrypted PS4 executable: dump "
-                + "the game and the 1.09 update again.";
+                + "the game and the 01.03 update again.";
             case "damaged_files": {
                 StringBuilder list = new StringBuilder();
                 for (int i = 0; i < found.files.size() && i < 5; ++i) list.append("\n- ").append(found.files.get(i));

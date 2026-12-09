@@ -1,0 +1,96 @@
+# Builds the Dark Souls III APK (a test build of the pushed commit) and uploads it as a workflow artifact.
+# No game files are used or packaged: the player builds the native code (aot/libbbaot.so) from their own dump with
+# the DS3 Rebuild Tool (kvse/3, branch ds3) and puts the aot folder next to eboot.bin.
+#
+# Signing: with the repository secrets DS3_KEYSTORE_BASE64 (a PKCS12 keystore, base64) and DS3_KEYSTORE_PASSWORD
+# every build has the same key, so a new APK installs over the old one. Without them each run signs with a new
+# throwaway key, and the previous build must be uninstalled first (back up saves from the app's menu).
+name: Android APK
+
+on:
+  push:
+    branches: [ds3]
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      BB_SKIP_RECOMP: "1"     # the bundled Rebuild Tool is Bloodborne's; DS3's native code is built with kvse/3
+      BB_TEST_BUILD: "1"      # versionName <version>-test.<commit>, debuggable (adb run-as reads the logs)
+      BB_KEY_ALIAS: ds3
+      BB_JOBS: "4"            # the runner has 4 cores and 16 GB (host.sh assumes 22 jobs)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" && df -h /
+
+      - name: Host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build cmake clang lld pkg-config python3-pil \
+            glslang-tools zip unzip xz-utils zstd patchelf
+
+      - name: Android SDK, NDK r29, platform 35, build-tools 35.0.0
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "ndk;29.0.14206865" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          mkdir -p .local-deps/android
+          ln -sfn "$ANDROID_HOME" .local-deps/android/sdk
+          echo "BB_ANDROID_SDK=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Cache third-party libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            .local-deps/android/bionic-prefix
+            .local-deps/android/bionic-src
+          key: bionic-deps-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
+
+      - name: Third-party libraries (Bionic)
+        run: bash tools/android/build_bionic_deps.sh
+
+      - name: Game process and libraries
+        run: bash tools/android/build_bionic.sh
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DS3_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.DS3_KEYSTORE_PASSWORD }}
+        run: |
+          key="$RUNNER_TEMP/ds3.keystore"; pass="$RUNNER_TEMP/ds3.pass"
+          if [[ -n $KEYSTORE_BASE64 && -n $KEYSTORE_PASSWORD ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$key"
+            printf '%s' "$KEYSTORE_PASSWORD" > "$pass"
+            echo "Signing with the repository key"
+          else
+            openssl rand -hex 24 > "$pass"
+            keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass "$(cat "$pass")" -alias ds3 \
+              -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Dark Souls III port test build" > /dev/null
+            echo "::warning::No DS3_KEYSTORE_BASE64/DS3_KEYSTORE_PASSWORD secrets: signed with a throwaway key; uninstall the previous build before installing this one."
+          fi
+          echo "BB_KEYSTORE=$key" >> "$GITHUB_ENV"
+          echo "BB_KEYSTORE_PASS_FILE=$pass" >> "$GITHUB_ENV"
+
+      - name: APK
+        run: |
+          export BB_APK_NAME="DarkSoulsIII-Android-$(git rev-parse --short=7 HEAD)"
+          bash tools/android/build_release_apk.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarkSoulsIII-Android-apk
+          path: |
+            out/release/*.apk
+            out/release/*.sha256
+          if-no-files-found: error

@@ -82,10 +82,16 @@ def stage_runtime(stage):
     extra = sorted(p.name for p in (BIONIC / 'lib').iterdir() if p.name not in LIBRARIES)
     if extra:
         raise SystemExit(f'Unexpected libraries in {BIONIC / "lib"}: {", ".join(extra)} (add them to LIBRARIES if needed)')
-    if not EBOOT.is_file():
-        raise SystemExit(f'The game patches are compiled from the 1.09 eboot: {EBOOT} is missing')
-    subprocess.run([sys.executable, str(TOOLS / 'build_patch_parts.py'), '--out', str(stage / 'patch-parts'),
-                    '--eboot', str(EBOOT)], check=True)
+    # DS3 port: the patch parts are Bloodborne 1.09's (compiled from its eboot); DS3 has none yet, so the
+    # folder ships empty and run-bionic.sh starts the game without patches. BB_BLOODBORNE_PATCHES=1 builds them.
+    if os.environ.get('BB_BLOODBORNE_PATCHES') != '1':
+        (stage / 'patch-parts').mkdir(parents=True, exist_ok=True)
+        (stage / 'patch-parts' / 'NONE').write_text('Dark Souls III: no game patches yet.\n')
+    else:
+        if not EBOOT.is_file():
+            raise SystemExit(f'The game patches are compiled from the 1.09 eboot: {EBOOT} is missing')
+        subprocess.run([sys.executable, str(TOOLS / 'build_patch_parts.py'), '--out', str(stage / 'patch-parts'),
+                        '--eboot', str(EBOOT)], check=True)
 
 
 def owned_by_root(member):

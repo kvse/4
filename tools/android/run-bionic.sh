@@ -10,7 +10,7 @@
 #        BB_GAME_DIR (the chosen game folder), BB_APP0_DIR (the folder to run from: the game with mods),
 #        BB_ANDROID_INPUT=1
 set -eu
-files=${FXD_FILES:-/data/data/com.ducvd89.bloodborne/files}
+files=${FXD_FILES:-/data/data/io.github.kvse.ds3/files}
 base="$files/bbport"
 bionic="$base/bionic"
 export FXD_FILES="$files"
@@ -432,7 +432,8 @@ fi
 fps_limit=$(setting fps_limit)
 case $fps_limit in 30|40|45|60|0) ;; *) fps_limit=30 ;; esac
 frame_hooks=1
-if [ "${BB_FRAME_HOOKS:-1}" = 0 ]; then frame_hooks=0; export BB_FRAME_HOOKS=0; else unset BB_FRAME_HOOKS; fi
+# DS3 port: the frame hooks patch Bloodborne's code; off unless BB_FRAME_HOOKS=1 is set by hand.
+if [ "${BB_FRAME_HOOKS:-0}" = 0 ]; then frame_hooks=0; export BB_FRAME_HOOKS=0; else unset BB_FRAME_HOOKS; fi
 if [ "$frame_hooks" = 1 ]; then
     export BB_VBLANK_HZ=480 BB_FPS_LIMIT=$fps_limit
 else
@@ -474,7 +475,10 @@ if [ "${1:-game}" = game ]; then
     parts="$base/patch-parts"
     [ -d "$parts" ] || { echo "The patches are missing: $parts" >&2; exit 2; }
     patch_args=
-    if [ -n "$render" ]; then
+    if [ -f "$parts/NONE" ]; then
+        # DS3 port: no game patches yet (Bloodborne's are built for its 1.09 code): none applied.
+        echo "Game patches: none (Dark Souls III)"
+    elif [ -n "$render" ]; then
         [ -f "$parts/res-scene.bin" ] || { echo "The scene size patch is missing: $parts/res-scene.bin" >&2; exit 2; }
         # The patch holds a 1280x720 scene: libbbgpu writes the real size (BB_RENDER_RES) into it at load.
         patch_args="--patches $parts/res-scene.bin"
@@ -491,7 +495,9 @@ if [ "${1:-game}" = game ]; then
     # Frame rate: the hooks (libbbgpu) or, with BB_FRAME_HOOKS=0, the community patch above 30 FPS (and with
     # frame generation at 30: fps_limit=30-delta). If the hooks cannot install, bb-probe applies the patch
     # as the fallback (the hooks write nothing then).
-    if [ "$frame_hooks" = 1 ]; then
+    if [ ! -f "$parts/fps=uncap.bin" ]; then
+        : # DS3 port: no frame rate patch yet
+    elif [ "$frame_hooks" = 1 ]; then
         patch_args="$patch_args --fallback-patches $parts/fps=uncap.bin"
     elif [ "$fps_limit" != 30 ]; then
         patch_args="$patch_args --patches $parts/fps=uncap.bin"
