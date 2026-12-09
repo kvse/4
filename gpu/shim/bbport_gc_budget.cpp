@@ -112,14 +112,16 @@ void LogBreakdown(const Memory& m, double swap_used, bool tight, bool critical, 
     const u64 dev_alloc = load(BbStats::device_alloc_bytes), dev_free = load(BbStats::device_free_bytes);
     const u64 device = dev_alloc > dev_free ? dev_alloc - dev_free : 0;
     std::printf("Memory: process anon %llu + shmem %llu + file %llu MB, swapped %llu MB | system free "
-                "%llu MB, swap %.0f%% of %llu MB%s | Vulkan %llu MB, images %llu MB (%llu), texture "
-                "cache %llu of %llu MB | VRAM copies %llu MB (idle %llu), staging %llu MB%s\n",
+                "%llu MB, swap %.0f%% of %llu MB%s | Vulkan %llu MB: images %llu MB (%llu textures, "
+                "%llu MB as on PS4), game memory copies %llu MB (%llu unused), VRAM copies %llu MB "
+                "(idle %llu), staging %llu MB; texture collector %llu of %llu MB%s\n",
                 mb(p.rss_anon), mb(p.rss_shmem), mb(p.rss_file), mb(p.swap), mb(m.available),
                 swap_used, mb(m.swap_total), m.psi_full >= 0.0 && m.psi_full >= 1.0 ? ", stalls" : "",
-                mb(device), mb(load(BbStats::live_image_bytes)),
-                (unsigned long long)load(BbStats::live_images), mb(load(BbStats::gc_used_bytes)),
-                mb(budget_now), mb(load(BbStats::vram_copy_bytes)), mb(load(BbStats::vram_idle_bytes)),
-                mb(load(BbStats::staging_bytes)),
+                mb(device), mb(load(BbStats::vk_image_bytes)),
+                (unsigned long long)load(BbStats::live_images), mb(load(BbStats::live_image_bytes)),
+                mb(load(BbStats::residency_alloc_bytes)), mb(load(BbStats::residency_unused_bytes)),
+                mb(load(BbStats::vram_copy_bytes)), mb(load(BbStats::vram_idle_bytes)),
+                mb(load(BbStats::staging_bytes)), mb(load(BbStats::gc_used_bytes)), mb(budget_now),
                 critical ? " [critical]" : tight ? " [tight]" : "");
     std::fflush(stdout);
 }

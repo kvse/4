@@ -118,7 +118,11 @@ if [ -n "$render" ]; then export DS3_FRAMEBUFFER=$render; else unset DS3_FRAMEBU
 # where the retail game fits: its GPU allocations fail, textures flicker, then it crashes (#240). They get the larger
 # heaps and direct memory whatever the scene's size. bb-texpack finds a map texture larger than the retail game's
 # (once, kept in texture-pack.cache); BB_LARGE_HEAPS=1/0 forces it on or off.
+# ds3-native: bb-texpack compares map textures with Bloodborne's retail sizes, so DS3's own textures read as a pack
+# (m32_0003.tpfbhd) and the game was told it had 9152 MB of direct memory instead of the PS4's 5056. Off unless
+# BB_LARGE_HEAPS=1 (or BB_TEXPACK_CHECK=1 runs the check).
 large_heaps=${BB_LARGE_HEAPS:-}
+[ -n "$large_heaps" ] || [ "${BB_TEXPACK_CHECK:-0}" = 1 ] || large_heaps=0
 if [ "$large_heaps" != 0 ] && [ "$large_heaps" != 1 ]; then
     large_heaps=0; pack=
     if [ "${1:-game}" = game ] && [ -x "$bionic/bin/bb-texpack" ]; then
@@ -224,6 +228,14 @@ if [ "${BB_UMA:-0}" = 1 ]; then
     # The granule size the Thor tests ran with (the library's own default is 2048 KiB).
     export BB_UMA_GRANULE_KB=${BB_UMA_GRANULE_KB:-8192}
     unset BB_UNIFIED
+    # ds3-native: the classes after index and vertex too (indirect, texel, storage; not constant, rewritten every
+    # frame): their buffers are read where the game wrote them instead of a second copy in GPU memory, which held
+    # ~1 GB at character creation on 8 GB devices. bbport.ini uma_classes overrides (e.g. index,vertex: as before).
+    # One binding in 512 is checked against changes while the GPU reads it (BB_UMA_VERIFY; 0: off).
+    uma_classes_setting="$(setting uma_classes)"
+    case "$uma_classes_setting" in *[!a-z,]*) uma_classes_setting= ;; esac
+    BB_UMA_CLASSES=${BB_UMA_CLASSES:-${uma_classes_setting:-index,vertex,indirect,texel,storage}}
+    BB_UMA_VERIFY=${BB_UMA_VERIFY:-512}
     for uma_var in BB_UMA_CLASSES BB_UMA_VERIFY BB_UMA_GRANULE_KB BB_UMA_DMA_GPU; do
         eval "uma_val=\${$uma_var:-}"
         [ -z "$uma_val" ] || export "$uma_var"

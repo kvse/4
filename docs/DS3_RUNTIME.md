@@ -122,3 +122,16 @@ the AOT library. Untested on the device as of this commit.
   so, and textures and VRAM copies idle for 2 s are freed instead of 5/20 s.
 - On devices under 10 GB the VRAM copy cap defaults to 256 MB (512 elsewhere) and idle copies go
   after 8 s (20 s elsewhere). The settings and the environment still override both.
+
+## Shared memory for more buffer types (2026-12-09)
+
+- Unified memory v2 now shares index, vertex, indirect, texel and storage buffers (was index and
+  vertex): the GPU reads them where the game wrote them instead of from a second copy in GPU memory
+  (~1 GB of "VRAM copies" at character creation on the Thor). Constant buffers stay copies (the game
+  rewrites them every frame). `bbport.ini` `uma_classes=index,vertex` goes back to the old set.
+- One binding in 512 is verified (`BB_UMA_VERIFY=512`): a `UMA verify` mismatch in the log means the
+  game changed data while the GPU read it, the first thing to look at if something renders wrong.
+- The game is told the PS4's 5056 MB of direct memory again: Bloodborne's texture-pack check took DS3's
+  own map textures for a pack and reported 9152 MB (`BB_LARGE_HEAPS=1` forces the larger heaps).
+- The `Memory:` line shows the real Vulkan image size, the textures' PS4 size, and the game-memory
+  copies in GPU memory (arena).
