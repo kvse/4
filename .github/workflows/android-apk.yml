@@ -57,6 +57,32 @@ jobs:
             .local-deps/android/bionic-src
           key: bionic-deps-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
+      - name: Header-only packages and ps4-pkg-tools source
+        # As tools/android/macos/setup.sh does: magic_enum 0.9.7, VulkanMemoryAllocator 3.3.0, robin-map, Boost 1.92.0
+        # (headers and CMake configs; Boost.System is header-only) into .local-deps/root/usr; ps4-pkg-tools at 45baeda.
+        run: |
+          set -euo pipefail
+          headers=$PWD/.local-deps/root/usr src=$PWD/.local-deps/src
+          mkdir -p "$headers" "$src"
+          clone() { git -c advice.detachedHead=false clone -q --depth 1 --branch "$2" "$1" "$3"; }
+          clone https://github.com/Neargye/magic_enum.git v0.9.7 "$src/magic_enum"
+          cmake -S "$src/magic_enum" -B "$src/magic_enum/build" -DCMAKE_INSTALL_PREFIX="$headers" \
+            -DMAGIC_ENUM_OPT_BUILD_EXAMPLES=OFF -DMAGIC_ENUM_OPT_BUILD_TESTS=OFF > /dev/null
+          cmake --install "$src/magic_enum/build" > /dev/null
+          clone https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git v3.3.0 "$src/VulkanMemoryAllocator"
+          cmake -S "$src/VulkanMemoryAllocator" -B "$src/VulkanMemoryAllocator/build" -DCMAKE_INSTALL_PREFIX="$headers" > /dev/null
+          cmake --install "$src/VulkanMemoryAllocator/build" > /dev/null
+          clone https://github.com/Tessil/robin-map.git v1.4.0 "$src/robin-map"
+          cmake -S "$src/robin-map" -B "$src/robin-map/build" -DCMAKE_INSTALL_PREFIX="$headers" > /dev/null
+          cmake --install "$src/robin-map/build" > /dev/null
+          curl -fsSL --retry 3 -o "$src/boost.tar.gz" https://archives.boost.io/release/1.92.0/source/boost_1_92_0.tar.gz
+          tar -xzf "$src/boost.tar.gz" -C "$src"
+          (cd "$src/boost_1_92_0" && ./bootstrap.sh > /dev/null && ./b2 -q -j4 --with-system --prefix="$headers" install > /dev/null)
+          ls "$headers/share/cmake" "$headers/lib/cmake"
+          git clone -q https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git "$src/ps4-pkg-tools"
+          git -C "$src/ps4-pkg-tools" -c advice.detachedHead=false checkout -q 45baeda
+          git -C "$src/ps4-pkg-tools" submodule update --init --recursive -q
+
       - name: Third-party libraries (Bionic)
         run: bash tools/android/build_bionic_deps.sh
 
