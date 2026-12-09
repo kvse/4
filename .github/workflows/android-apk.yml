@@ -24,6 +24,14 @@ jobs:
       BB_TEST_BUILD: "1"      # versionName <version>-test.<commit>, debuggable (adb run-as reads the logs)
       BB_KEY_ALIAS: ds3-native
       BB_JOBS: "4"            # the runner has 4 cores and 16 GB (host.sh assumes 22 jobs)
+      # Compiler cache (ccache) kept between runs: CMake builds go through it, so unchanged files are not compiled again.
+      CCACHE_DIR: ${{ github.workspace }}/.local-deps/ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 3G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build cmake clang lld pkg-config python3-pil \
-            glslang-tools zip unzip xz-utils zstd patchelf ripgrep
+            glslang-tools zip unzip xz-utils zstd patchelf ripgrep ccache
 
       - name: Android SDK, NDK r29, platform 35, build-tools 35.0.0
         run: |
@@ -58,7 +66,17 @@ jobs:
             .local-deps/android/host-tools
           key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
+      - name: Restore header-only packages
+        id: headers-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .local-deps/root/usr
+            .local-deps/src/ps4-pkg-tools
+          key: headers-boost-1.92.0-magic_enum-0.9.7-vma-3.3.0-robin-map-1.4.0-pkgtools-45baeda
+
       - name: Header-only packages and ps4-pkg-tools source
+        if: steps.headers-cache.outputs.cache-hit != 'true'
         # As tools/android/macos/setup.sh does: magic_enum 0.9.7, VulkanMemoryAllocator 3.3.0, robin-map, Boost 1.92.0
         # (headers and CMake configs; Boost.System is header-only) into .local-deps/root/usr; ps4-pkg-tools at 45baeda.
         run: |
@@ -83,6 +101,16 @@ jobs:
           git clone -q https://github.com/xXJSONDeruloXx/ps4-pkg-tools.git "$src/ps4-pkg-tools"
           git -C "$src/ps4-pkg-tools" -c advice.detachedHead=false checkout -q 45baeda
           git -C "$src/ps4-pkg-tools" submodule update --init --recursive -q
+          rm -rf "$src/boost_1_92_0" "$src/boost.tar.gz" "$src/magic_enum" "$src/VulkanMemoryAllocator" "$src/robin-map"
+
+      - name: Save header-only packages
+        if: steps.headers-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .local-deps/root/usr
+            .local-deps/src/ps4-pkg-tools
+          key: headers-boost-1.92.0-magic_enum-0.9.7-vma-3.3.0-robin-map-1.4.0-pkgtools-45baeda
 
       - name: Third-party libraries (Bionic)
         run: bash tools/android/build_bionic_deps.sh
@@ -97,8 +125,25 @@ jobs:
             .local-deps/android/host-tools
           key: bionic-deps-v2-${{ hashFiles('tools/android/build_bionic_deps.sh') }}
 
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .local-deps/ccache
+          key: ccache-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: ccache-
+
       - name: Game process and libraries
-        run: bash tools/android/build_bionic.sh
+        run: |
+          ccache -z > /dev/null
+          bash tools/android/build_bionic.sh
+          ccache -s
+
+      - name: Save compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/ccache
+          key: ccache-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Signing key
         # The fixed ds3-native key (alias ds3-native) from the repository secrets: every build installs over every
@@ -117,6 +162,30 @@ jobs:
           keytool -list -keystore "$key" -storepass "$KEYSTORE_PASSWORD" -alias ds3-native > /dev/null
           echo "BB_KEYSTORE=$key" >> "$GITHUB_ENV"
           echo "BB_KEYSTORE_PASS_FILE=$pass" >> "$GITHUB_ENV"
+
+      - name: Restore Steam sign-in libraries
+        id: steam-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .local-deps/android/steam-libs
+          key: steam-libs-${{ hashFiles('tools/android/fetch_steam_libs.sh') }}
+
+      - name: Steam sign-in libraries (Maven Central, retried)
+        if: steps.steam-cache.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3; do
+            bash tools/android/fetch_steam_libs.sh && [[ -f .local-deps/android/steam-libs/jars.txt ]] && exit 0
+            echo "::warning::fetch_steam_libs.sh failed (attempt $attempt); retrying in 30 s"
+            rm -rf .local-deps/android/steam-libs; sleep 30
+          done
+          exit 1
+
+      - name: Save Steam sign-in libraries
+        if: steps.steam-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .local-deps/android/steam-libs
+          key: steam-libs-${{ hashFiles('tools/android/fetch_steam_libs.sh') }}
 
       - name: APK
         run: |
