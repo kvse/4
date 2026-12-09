@@ -111,6 +111,9 @@ if [ "$render" = 1920x1080 ]; then render=; preset=0; fi
 dmem_mb=5056; big_scene=0
 if [ $((scene_w * scene_h)) -gt $((1920 * 1080)) ]; then big_scene=1; dmem_mb=${BB_DMEM_MB_HIGH:-9152}; fi
 echo "Scene ${render:-1920x1080} for $output at preset $preset$([ "$big_scene" = 1 ] && echo "; larger than 1080p: $dmem_mb MB direct memory")"
+# ds3-native: the game itself renders at the scene size (bb-probe writes it into DS3's frame buffer defaults);
+# without it DS3 always renders 1920x1080 and the scene size only scaled the finished frame.
+if [ -n "$render" ]; then export DS3_FRAMEBUFFER=$render; else unset DS3_FRAMEBUFFER; fi
 # Texture packs (upscaled map textures, in the game folder or from the mods folder) fill the game's graphics heaps
 # where the retail game fits: its GPU allocations fail, textures flicker, then it crashes (#240). They get the larger
 # heaps and direct memory whatever the scene's size. bb-texpack finds a map texture larger than the retail game's

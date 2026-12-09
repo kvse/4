@@ -92,9 +92,12 @@ were implemented by name but unreachable, because `runtime_symbol` only knew the
 `src/ds3_import_names.inc` (6 save-data names, the SaveDataMemory2 calls among them), which `runtime_symbol` searches
 after Bloodborne's table.
 
-Resolution: DS3 renders at a fixed 1920x1080 (it never asks VideoOut for the resolution); Bloodborne's scene-size
-patch checks its own bytes and stays out. 720p needs a DS3 patch where the game sets its render size, compiled into
-the library as a variant (one candidate: the only 1920/1080 immediate pair, a call at +0x15db0ce), tested on the Thor.
+Resolution: DS3's graphics init (+0x1800cc3) reads the settings `SPRJ.WIN64.frameBufferW/H` (UTF-16 keys at
++0x413d338/+0x413d368) through +0x1fd6d60 with the values at +0x4a1efb0/+0x4a1efb4 as defaults (1920, 1080), writes
+the result back, sets the UI scale to w/1280 and h/720 (+0x4a1efb8) and the output size (+0x4a1efc0). The retail game
+has no such settings, so `probe.c` (`ds3_framebuffer_patch`) writes `DS3_FRAMEBUFFER` (run-bionic.sh's scene size,
+e.g. 1280x720) into the defaults before any game code runs, when they still hold 1920/1080: a data patch, nothing for
+the AOT library. Untested on the device as of this commit.
 
 ## App identity and signing
 

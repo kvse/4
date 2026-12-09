@@ -146,6 +146,33 @@ static void protect(void *p, size_t size, unsigned flags) {
     runtime_low_protect((uintptr_t)p, size, mode);
 #endif
 }
+/* ds3-native: DS3's frame buffer size. Its graphics init reads the settings SPRJ.WIN64.frameBufferW/H with the
+ * values at image +0x4a1efb0/+0x4a1efb4 (1920, 1080 in 01.03) as defaults, writes the result back, scales its UI by
+ * w/1280 and h/720 and sets the output size (+0x4a1efc0) from it. A retail PS4 has no such settings, so writing
+ * DS3_FRAMEBUFFER (WxH, from run-bionic.sh's scene size) there before any game code runs makes the game build its
+ * frame buffers at that size. Data only: no code changes, nothing for the AOT library. Written only when the bytes
+ * are 1920 and 1080, i.e. this game build. */
+static void ds3_framebuffer_patch(uint64_t size) {
+    const char *e=getenv("DS3_FRAMEBUFFER");
+    unsigned w=0, h=0;
+    if (!e || !*e) return;
+    if (sscanf(e,"%ux%u",&w,&h)!=2 || w<320 || h<180 || w>3840 || h>2160) {
+        printf("DS3 frame buffer: '%s' is not WxH (320x180..3840x2160): the game keeps 1920x1080\n", e);
+        return;
+    }
+    const uint64_t at=0x4a1efb0;
+    if (at+8>size) return;
+    uint32_t old[2];
+    memcpy(old,image+at,8);
+    if (old[0]!=1920 || old[1]!=1080) {
+        printf("DS3 frame buffer: unexpected data at +0x%" PRIx64 " (%u x %u, not this game build?): the game keeps its size\n", at, old[0], old[1]);
+        return;
+    }
+    const uint32_t v[2]={w,h};
+    memcpy(image+at,v,8);
+    printf("DS3 frame buffer: %ux%u (the game's default was 1920x1080)\n", w, h);
+}
+
 /* ds3-native: the loaded module that holds an address (0: the eboot, from the image start to the first linked
  * module; 1..n: the linked modules, libc.prx first). For sceKernelGetModuleInfoForUnwind. Returns -1 if none. */
 int probe_module_bounds(uintptr_t address, uintptr_t *start, uint64_t *size) {
@@ -1018,6 +1045,7 @@ int main(int argc, char **argv) {
     }
     if (!executable_entry) fail("entry is not executable");
     printf("Mapped %" PRIu64 " bytes, %" PRIu64 " segments; applied %" PRIu64 " relocations\n", size, ns, nr);
+    ds3_framebuffer_patch(size);
     runtime_net_image_ready((uintptr_t)image, size); /* online game modules (BBSC) hook it now */
 #ifndef _WIN32
     start_cheats(segments, ns);
