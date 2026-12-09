@@ -275,7 +275,16 @@ else
     export BB_GC_BUDGET_MB
     echo "Texture budget: $BB_GC_BUDGET_MB MB (set by the environment)"
 fi
-export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
+# ds3-native: on 8 GB devices idle copies go after 8 s (the cap below is 256 MB there too): at character creation
+# the copies held 1015 MB over a 512 MB cap and none had been idle for 20 s.
+small_ram=0
+mem_total_mb=${mem_total_mb:-$(meminfo_mb MemTotal)}
+if [ "$mem_total_mb" -gt 0 ] && [ "$mem_total_mb" -lt 10240 ]; then small_ram=1; fi
+if [ "$small_ram" = 1 ]; then
+    export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-8}
+else
+    export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
+fi
 # GPU clock floor (gpu/shim/bbport_gpu_floor.h): on Qualcomm's driver libbbgpu sets it itself, follows
 # the temperature, and BB_GPU_FLOOR=0 turns it off. Turnip has no such extension: BB_GPU_FLOOR set here
 # (100: max, 1-99: percent) becomes TU_KGSL_PWR_CONSTRAINT, which only a Turnip built with
@@ -384,7 +393,7 @@ dbg_fifo=off
 if [ "$(setting debug_vram_copy_queue)" != 0 ]; then
     fifo_cap="$(setting debug_vram_copy_cap_mb)"
     case "$fifo_cap" in
-        ''|*[!0-9]*|0*) fifo_cap=512 ;;
+        ''|*[!0-9]*|0*) if [ "$small_ram" = 1 ]; then fifo_cap=256; else fifo_cap=512; fi ;;
     esac
     export BB_VRAM_COPY_QUEUE=1 BB_VRAM_COPY_CAP_MB="$fifo_cap"; dbg_fifo="on (cap $fifo_cap MB)"
 else

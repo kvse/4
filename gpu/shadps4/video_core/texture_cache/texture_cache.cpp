@@ -1449,8 +1449,10 @@ void TextureCache::GarbageCollectImages() {
         return std::clamp<u64>(env ? std::strtoull(env, nullptr, 10) : 20, 1, 63);
     }();
     // bbport: the system is short of memory (BbGcBudget): textures idle for 5 s go, not 20.
-    const u64 idle_seconds = BbGcBudget::Short() ? std::min<u64>(base_idle_seconds, 5)
-                                                 : base_idle_seconds;
+    // ds3-native: nearly out of memory (BbGcBudget::Critical): textures idle for 2 s go.
+    const u64 idle_seconds = BbGcBudget::Critical() ? std::min<u64>(base_idle_seconds, 2)
+                             : BbGcBudget::Short()  ? std::min<u64>(base_idle_seconds, 5)
+                                                    : base_idle_seconds;
     // Under pressure an image goes once unused for BB_GC_PRESSURE_IDLE_SECONDS (5), over the
     // critical mark for 1 s first, and only then by submissions as before (80/160 ticks, a
     // fraction of a second). On cards up to 8 GB the pressure mark is 40 % of the budget: the

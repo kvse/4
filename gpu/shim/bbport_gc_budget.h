@@ -18,4 +18,7 @@ namespace BbGcBudget {
 std::uint64_t Bytes();
 /// The system is short of memory: the collector frees textures idle for a few seconds, not 20.
 bool Short();
+/// The system is nearly out of memory (MemAvailable under 512 MB, swap over 80 % full or long
+/// memory stalls): textures and VRAM copies idle for a second or two are freed (ds3-native).
+bool Critical();
 } // namespace BbGcBudget

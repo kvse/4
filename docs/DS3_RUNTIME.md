@@ -111,3 +111,14 @@ the AOT library. Untested on the device as of this commit.
 1. Boot DS3 with the runtime and log the unresolved imports it hits first (`unresolved` in `src/probe.c`).
 2. Implement the missing imports in the order DS3 reaches them: libkernel and libScePosix first.
 3. Frontend: accept CUSA07439 01.03, new package name and branding.
+
+## Memory log and 8 GB caps
+
+- Every 10 s (every 4 s when memory is tight) the log gets a `Memory:` line: the process's own
+  anonymous, shared and file-backed memory and how much of it is swapped, what the system has free,
+  Vulkan device memory, live images, the texture cache against its budget, VRAM copies (and how much
+  of them is idle) and staging. `BB_MEMLOG=0` turns it off.
+- When memory is critical (MemAvailable under 512 MB, swap over 80 % or long stalls) the log says
+  so, and textures and VRAM copies idle for 2 s are freed instead of 5/20 s.
+- On devices under 10 GB the VRAM copy cap defaults to 256 MB (512 elsewhere) and idle copies go
+  after 8 s (20 s elsewhere). The settings and the environment still override both.

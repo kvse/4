@@ -11,6 +11,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include "bbport_copy.h"
 #include "bbport_toggles.h"
+#include "bbport_gc_budget.h"
 #include "bbport_sections.h"
 #include "bbport_free_check.h"
 #include "bbport_guest_memory.h"
@@ -2463,7 +2464,9 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
         return;
     }
     copy_fifo_scan_tick = tick;
-    const u32 idle_seconds = VramIdleSeconds(); // 0: no idle test (the oldest go whatever their use)
+    // ds3-native: nearly out of memory (BbGcBudget::Critical): copies idle for 2 s go over the cap.
+    const u32 base_idle = VramIdleSeconds(); // 0: no idle test (the oldest go whatever their use)
+    const u32 idle_seconds = BbGcBudget::Critical() && base_idle ? std::min<u32>(base_idle, 2) : base_idle;
     if (!copy_fifo_logged) {
         copy_fifo_logged = true;
         std::printf("VRAM copies: FIFO queue, cap %llu MiB, idle >= %u s\n",

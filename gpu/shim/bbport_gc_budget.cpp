@@ -38,6 +38,7 @@ constexpr u64 FloorMiB = 1024;
 
 std::atomic<u64> budget{0};      ///< bytes; 0: not set
 std::atomic<bool> is_short{false};
+std::atomic<bool> is_critical{false};
 u64 start_bytes = 0;
 
 struct Memory {
@@ -77,6 +78,52 @@ Memory Read() {
     return m;
 }
 
+struct Process {
+    u64 rss_anon = 0, rss_file = 0, rss_shmem = 0, swap = 0; ///< bytes
+};
+
+Process ReadProcess() {
+    Process p;
+    if (FILE* f = std::fopen("/proc/self/status", "r")) {
+        char line[128];
+        while (std::fgets(line, sizeof(line), f)) {
+            unsigned long long kb;
+            if (std::sscanf(line, "RssAnon: %llu kB", &kb) == 1) {
+                p.rss_anon = kb * 1024;
+            } else if (std::sscanf(line, "RssFile: %llu kB", &kb) == 1) {
+                p.rss_file = kb * 1024;
+            } else if (std::sscanf(line, "RssShmem: %llu kB", &kb) == 1) {
+                p.rss_shmem = kb * 1024;
+            } else if (std::sscanf(line, "VmSwap: %llu kB", &kb) == 1) {
+                p.swap = kb * 1024;
+            }
+        }
+        std::fclose(f);
+    }
+    return p;
+}
+
+// ds3-native: one line with where the memory is, every 10 s (every 4 s when memory is tight), so a
+// log ending in a kill shows what grew. BB_MEMLOG=0 turns it off.
+void LogBreakdown(const Memory& m, double swap_used, bool tight, bool critical, u64 budget_now) {
+    const auto mb = [](u64 v) { return (unsigned long long)(v >> 20); };
+    const auto load = [](const std::atomic<u64>& a) { return a.load(std::memory_order_relaxed); };
+    const Process p = ReadProcess();
+    const u64 dev_alloc = load(BbStats::device_alloc_bytes), dev_free = load(BbStats::device_free_bytes);
+    const u64 device = dev_alloc > dev_free ? dev_alloc - dev_free : 0;
+    std::printf("Memory: process anon %llu + shmem %llu + file %llu MB, swapped %llu MB | system free "
+                "%llu MB, swap %.0f%% of %llu MB%s | Vulkan %llu MB, images %llu MB (%llu), texture "
+                "cache %llu of %llu MB | VRAM copies %llu MB (idle %llu), staging %llu MB%s\n",
+                mb(p.rss_anon), mb(p.rss_shmem), mb(p.rss_file), mb(p.swap), mb(m.available),
+                swap_used, mb(m.swap_total), m.psi_full >= 0.0 && m.psi_full >= 1.0 ? ", stalls" : "",
+                mb(device), mb(load(BbStats::live_image_bytes)),
+                (unsigned long long)load(BbStats::live_images), mb(load(BbStats::gc_used_bytes)),
+                mb(budget_now), mb(load(BbStats::vram_copy_bytes)), mb(load(BbStats::vram_idle_bytes)),
+                mb(load(BbStats::staging_bytes)),
+                critical ? " [critical]" : tight ? " [tight]" : "");
+    std::fflush(stdout);
+}
+
 void Watch() {
     pthread_setname_np(pthread_self(), "bb:MemWatch");
     using clock = std::chrono::steady_clock;
@@ -84,6 +131,9 @@ void Watch() {
     int relaxed_steps = 0;
     u64 logged = current;
     auto last_log = clock::now() - std::chrono::seconds(10);
+    const char* memlog_env = std::getenv("BB_MEMLOG");
+    const bool memlog = !(memlog_env && memlog_env[0] == '0');
+    auto last_breakdown = clock::now() - std::chrono::seconds(10);
     while (true) {
         std::this_thread::sleep_for(std::chrono::seconds(2));
         const Memory m = Read();
@@ -122,7 +172,18 @@ void Watch() {
             budget.store(current, std::memory_order_relaxed);
         }
         is_short.store(tight || current < start_bytes, std::memory_order_relaxed);
+        if (critical != is_critical.load(std::memory_order_relaxed)) {
+            is_critical.store(critical, std::memory_order_relaxed);
+            std::printf("Memory: %s (MemAvailable %llu MB, swap %.0f%% used)\n",
+                        critical ? "critical, freeing anything idle for 2 s"
+                                 : "no longer critical",
+                        (unsigned long long)(m.available >> 20), swap_used);
+        }
         const auto now = clock::now();
+        if (memlog && now - last_breakdown >= std::chrono::seconds(tight ? 4 : 10)) {
+            LogBreakdown(m, swap_used, tight, critical, current);
+            last_breakdown = now;
+        }
         if (current != logged && now - last_log >= std::chrono::seconds(5)) {
             std::printf("Texture cache: memory budget %llu -> %llu MB (MemAvailable %llu MB, swap "
                         "%.0f%% of %llu MB used%s)\n",
@@ -158,5 +219,9 @@ u64 Bytes() {
 
 bool Short() {
     return is_short.load(std::memory_order_relaxed);
+}
+
+bool Critical() {
+    return is_critical.load(std::memory_order_relaxed);
 }
 } // namespace BbGcBudget
