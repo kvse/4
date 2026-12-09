@@ -24,7 +24,10 @@ final class AotBuild {
     static final String[] STAGES = {"scan", "discover", "lift", "compile", "variants", "link"};
     static final double[] WEIGHTS = {1, 2, 2, 93, 1, 1};
     /** The output does not depend on --jobs or on the memory with a fixed shard count. */
-    static final int SHARDS = 64;
+    /** ds3-native: 256 (was 64). The tool's memory is about 1.15 GB per MB of x86 code in a shard per job: DS3's 44.8 MB in 64 shards took the
+     *  build program to 3.8-4.1 GB with 2 jobs and Android stopped the app on the 8 GB AYN Thor near the end. Smaller shards cost no time (the
+     *  tool's measurement) and each one finished is kept sooner for a restart. */
+    static final int SHARDS = 256;
     static final int MAX_JOBS = 4;
     /** Memory: about 0.5 GB + 0.8 GB per job (the tool's measurement: 4 jobs peaked at 3.8 GB). */
     static final double RAM_BASE_GB = 0.5, RAM_PER_JOB_GB = 0.8;
@@ -121,7 +124,7 @@ final class AotBuild {
         try { return Integer.parseInt(m.group(1)); } catch (NumberFormatException e) { return NO_EXIT; }
     }
 
-    private static final Pattern REUSED = Pattern.compile("(?i)reused\\s+(\\d+)\\s+(?:of|/)\\s+(\\d+)\\s+shards?");
+    private static final Pattern REUSED = Pattern.compile("(?i)reuse(?:d|:)\\s+(\\d+)\\s+(?:of|/)\\s+(\\d+)\\s+shards?");
     /** {reused, of} from a line like "reused 58 of 64 shards" (anywhere in the line, any case), or null. */
     static int[] parseReused(String line) {
         if (line == null) return null;
@@ -359,7 +362,8 @@ final class AotBuild {
         if (names == null) return 0;
         int n = 0;
         for (String name : names)
-            if (name.matches("libbbaot\\.so\\.o\\.\\d+\\.o\\.stat") && new File(work, name.substring(0, name.length() - 5)).isFile()) ++n;
+            // ds3-native: the tool names them libbbaot.so.NNN.o (its shard path replaces the last extension); the older libbbaot.so.o.NNN.o too.
+            if (name.matches("libbbaot\\.so(\\.o)?\\.\\d+\\.o\\.stat") && new File(work, name.substring(0, name.length() - 5)).isFile()) ++n;
         return n;
     }
     /** What a resumed build has behind it, in percent of the bar: the finished shards' share of the compile. */

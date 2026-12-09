@@ -434,8 +434,8 @@ public final class AotBuildService extends Service {
             if (now - lastLog >= 30000) {
                 lastLog = now;
                 synchronized (log) {
-                    log.println(String.format(java.util.Locale.ROOT, "%s %s %.0f%%, %d of 64 shards done, build program %d MB, MemAvailable %d MB, CPU %.0f C%s",
-                        AotBuild.clock(now - t0), stage, fraction * 100, AotBuild.shardsDone(work), rss >> 10,
+                    log.println(String.format(java.util.Locale.ROOT, "%s %s %.0f%%, %d of %d shards done, build program %d MB, MemAvailable %d MB, CPU %.0f C%s",
+                        AotBuild.clock(now - t0), stage, fraction * 100, AotBuild.shardsDone(work), AotBuild.SHARDS, rss >> 10,
                         AotBuild.memAvailableKb(new File("/proc/meminfo")) >> 10, temp, charging ? ", charging" : ""));
                     log.flush();
                 }

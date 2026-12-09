@@ -17,13 +17,15 @@ public final class AotBuildTest {
         // ---- the command line
         List<String> c = AotBuild.command("/lib/libbbrecomp.so", "/f/bbport/data/boot-linked.bin", "/w/game", "/f/recomp/1.2.0/bundle", "/f/recomp/1.2.0/variants", "/w", 4, false, null);
         check(String.join(" ", c).equals("/lib/libbbrecomp.so --boot /f/bbport/data/boot-linked.bin --game-dir /w/game --bundle-dir /f/recomp/1.2.0/bundle "
-            + "--variants /f/recomp/1.2.0/variants --so /w/libbbaot.so --stats /w/compile.txt --jobs 4 --shards 64 -O1 --no-nice --progress --resume --clean-work"), "the command line is the tool's contract");
+            + "--variants /f/recomp/1.2.0/variants --so /w/libbbaot.so --stats /w/compile.txt --jobs 4 --shards 256 -O1 --no-nice --progress --resume --clean-work"), "the command line is the tool's contract");
         check(AotBuild.workName("0123456789abcdef").equals("0123456789abcdef"), "work folder name");
         check(String.join(" ", AotBuild.command("/r", "/b", "/g", "/bu", "/v", "/w", 2, true, "/m.json")).endsWith("--resume --manifest /m.json"), "kept work files: no --clean-work, manifest passed");
         check(AotBuild.keepWork(3L << 30, false) && !AotBuild.keepWork(2L << 30, false) && AotBuild.keepWork(2L << 30, true), "keep the work files only with room to spare");
         check(AotBuild.outdated(null, "ab12") && AotBuild.outdated("cd", "ab12") && !AotBuild.outdated("AB12", "ab12") && !AotBuild.outdated(null, null), "outdated library detection");
         int[] ru = AotBuild.parseReused("bb-recomp: Reused 58 of 64 shards (6 to build)");
         check(ru != null && ru[0] == 58 && ru[1] == 64 && AotBuild.parseReused("compile done") == null, "reused shards line");
+        int[] ru2 = AotBuild.parseReused("reuse: 12 of 256 shards kept from an earlier run, 244 to recompile");
+        check(ru2 != null && ru2[0] == 12 && ru2[1] == 256, "the tool's reuse line");
         AotBuild.Tracker rt = new AotBuild.Tracker(); rt.feed("reused 60 of 64 shards"); rt.feed("BBR-PROGRESS compile 2 4");
         check(rt.fraction > 0.9, "progress that counts only the rebuilt shards includes the reused ones");
 
@@ -164,7 +166,9 @@ public final class AotBuildTest {
         Files.write(new File(work, "libbbaot.so.o.030.o.stat").toPath(), new byte[]{1}); // a .stat without its object: not finished
         Files.write(new File(work, "compile.txt").toPath(), new byte[]{1});
         check(AotBuild.shardsDone(work) == 19, "finished shards: object and .stat both there (" + AotBuild.shardsDone(work) + ")");
-        check(AotBuild.percentDone(32) == 46 && AotBuild.percentDone(64) == 93 && AotBuild.percentDone(0) == 0 && AotBuild.shardsDone(new File(work, "none")) == 0, "percent of an unfinished build");
+        Files.write(new File(work, "libbbaot.so.040.o").toPath(), new byte[]{1}); Files.write(new File(work, "libbbaot.so.040.o.stat").toPath(), new byte[]{1});
+        check(AotBuild.shardsDone(work) == 20, "the tool's own names (libbbaot.so.NNN.o) count too");
+        check(AotBuild.percentDone(128) == 46 && AotBuild.percentDone(256) == 93 && AotBuild.percentDone(0) == 0 && AotBuild.shardsDone(new File(work, "none")) == 0, "percent of an unfinished build");
 
         // ---- the game files copied for the tool
         File game = Files.createTempDirectory("bbgame").toFile(), dest = Files.createTempDirectory("bbdest").toFile();
