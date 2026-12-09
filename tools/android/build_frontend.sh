@@ -86,13 +86,13 @@ if [[ ${BB_SKIP_RECOMP:-} != 1 ]]; then
     [[ -d $recomp/manifest ]] && cp -r "$recomp/manifest" "$out/assets/recomp/" # optional: the PC-made shard manifest
     # The PC-made shard manifest (bb-recomp --manifest-out; hashes and keys only, no game bytes) of Bloodborne 1.09 (CUSA03173), bundled as manifest/<name>.json
     # (RecompAssets picks the first *.json): tools/android/recomp-manifest/CUSA03173-01.09.json, written by the release tool. BB_RECOMP_MANIFEST=<file> bundles another one.
-    manifest=${BB_RECOMP_MANIFEST:-$PWD/tools/android/recomp-manifest/CUSA03173-01.09.json}
+    manifest=${BB_RECOMP_MANIFEST:-}  # ds3-native: Bloodborne 1.09's manifest is not bundled; none for DS3 yet
     if [[ -f $manifest ]]; then
         mkdir -p "$out/assets/recomp/manifest" && cp "$manifest" "$out/assets/recomp/manifest/$(basename "${manifest%.*}").json"
     elif [[ -n ${BB_RECOMP_MANIFEST:-} ]]; then
         echo "BB_RECOMP_MANIFEST: no such file: $BB_RECOMP_MANIFEST" >&2; exit 1
     fi
-    { printf '\n--------------------------------------------------------------------------------\nBloodborne Android Rebuild Tool (libbbrecomp.so), GPL-3.0-or-later; what it links in\n--------------------------------------------------------------------------------\n\n'
+    { printf '\n--------------------------------------------------------------------------------\nds3-native Rebuild Tool (libbbrecomp.so; a modified version of the Bloodborne Android Rebuild Tool by ducvd89), GPL-3.0-or-later; what it links in\n--------------------------------------------------------------------------------\n\n'
       cat "$recomp/licenses/NOTICES.txt" "$recomp/licenses/ADDITIONAL_TERMS.md"
       for f in LLVM-Apache-2.0-with-LLVM-exception.txt FEX-MIT.txt x87-helpers-NOTICE.txt; do
           printf '\n--------------------------------------------------------------------------------\n%s\n--------------------------------------------------------------------------------\n\n' "$f"

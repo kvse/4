@@ -252,7 +252,14 @@ meminfo_mb() {
 }
 if [ -z "${BB_GC_BUDGET_MB:-}" ]; then
     mem_total_mb=$(meminfo_mb MemTotal); mem_avail_mb=$(meminfo_mb MemAvailable)
-    if [ "$mem_avail_mb" -gt 0 ]; then
+    if [ "$mem_avail_mb" -gt 0 ] && [ "$mem_total_mb" -gt 0 ] && [ "$mem_total_mb" -lt 10240 ]; then
+        # ds3-native: 8 GB devices (the AYN Thor reports 7190 MB). The 3584 MB floor below is for 12-16 GB phones:
+        # here it started the cache above what was free, and Android killed the game at character creation with
+        # 527 MB left. What is free less 1536 MB for Android and the app, 1024..2048 MB.
+        gc_budget_mb=$((mem_avail_mb - 1536))
+        [ "$gc_budget_mb" -ge 1024 ] || gc_budget_mb=1024
+        [ "$gc_budget_mb" -le 2048 ] || gc_budget_mb=2048
+    elif [ "$mem_avail_mb" -gt 0 ]; then
         gc_budget_mb=$((mem_avail_mb - dmem_mb - 1536))
         [ "$gc_budget_mb" -ge 3584 ] || gc_budget_mb=3584
         [ "$gc_budget_mb" -le 4096 ] || gc_budget_mb=4096

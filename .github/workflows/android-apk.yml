@@ -20,7 +20,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      BB_SKIP_RECOMP: "1"     # the bundled Rebuild Tool is Bloodborne's; DS3's native code is built with kvse/3
       BB_TEST_BUILD: "1"      # versionName <version>-test.<commit>, debuggable (adb run-as reads the logs)
       BB_KEY_ALIAS: ds3-native
       BB_JOBS: "4"            # the runner has 4 cores and 16 GB (host.sh assumes 22 jobs)
@@ -186,6 +185,17 @@ jobs:
         with:
           path: .local-deps/android/steam-libs
           key: steam-libs-${{ hashFiles('tools/android/fetch_steam_libs.sh') }}
+
+      - name: Rebuild Tool for the phone (kvse/3 release ds3-android-tool)
+        # The app builds the game's native code on the phone with it. Until kvse/3 has published it, the APK is built
+        # without it (the native code then comes from a PC build).
+        run: |
+          if bash tools/android/fetch_recomp_android.sh; then
+            echo "Bundling the ds3-native Rebuild Tool: $(sed -n 's/^git //p' .local-deps/android/recomp/android/VERSION 2>/dev/null)"
+          else
+            echo "::warning::The ds3-android-tool release of kvse/3 is not available yet: the APK has no phone build of the Rebuild Tool."
+            echo "BB_SKIP_RECOMP=1" >> "$GITHUB_ENV"
+          fi
 
       - name: APK
         run: |

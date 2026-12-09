@@ -7,8 +7,15 @@
 # Output: .local-deps/android/recomp/android/ (libbbrecomp.so, bundle/, variants/, licenses/, VERSION).
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
-sha=${BB_RECOMP_ANDROID_SHA256:-e0598aebe5b148419d06484e2f02aa19a2a2743915cfdd87a45da814f34d0681}
-url=https://github.com/ducvd89/Bloodborne-android-rebuild-tool/releases/download/v1.3.0/bb-recomp-android-aarch64.tar.xz
+# ds3-native: the phone build of the DS3 Rebuild Tool (kvse/3 branch ds3), which its CI publishes as the release
+# ds3-android-tool on every push. Its sha256 comes from the .sha256 file published with it, unless
+# BB_RECOMP_ANDROID_SHA256 pins one.
+url=${BB_RECOMP_ANDROID_URL:-https://github.com/kvse/3/releases/download/ds3-android-tool/bb-recomp-android-aarch64.tar.xz}
+sha=${BB_RECOMP_ANDROID_SHA256:-}
+if [[ -z $sha ]]; then
+    sha=$(curl -sfL --retry 3 "$url.sha256" | cut -d' ' -f1)
+    [[ $sha =~ ^[0-9a-f]{64}$ ]] || { echo "Cannot read $url.sha256" >&2; exit 1; }
+fi
 out=$PWD/.local-deps/android/recomp
 mkdir -p "$out"
 tarball=$out/bb-recomp-android-aarch64.tar.xz

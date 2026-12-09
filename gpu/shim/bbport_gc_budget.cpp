@@ -103,8 +103,11 @@ void Watch() {
         if (tight) {
             relaxed_steps = 0;
             const u64 used = BbStats::gc_used_bytes.load(std::memory_order_relaxed);
-            // Not below the floor, nor below the usage / 0.8 (nor above where it is).
-            const u64 floor_bytes = std::min(current, std::max(FloorMiB * MiB, used / 4 * 5));
+            // Not below the floor, nor below the usage / 0.8 (nor above where it is). ds3-native: when critical, the
+            // usage floor goes: textures used recently are evicted and loaded again rather than Android killing
+            // the game (8 GB devices ran out at character creation with the cache over its limit).
+            const u64 usage_floor = critical ? 0 : used / 4 * 5;
+            const u64 floor_bytes = std::min(current, std::max(FloorMiB * MiB, usage_floor));
             const u64 step = (critical ? 512 : 256) * MiB;
             next = current > floor_bytes + step ? current - step : floor_bytes;
         } else if (relaxed) {
@@ -126,7 +129,7 @@ void Watch() {
                         (unsigned long long)(logged >> 20), (unsigned long long)(current >> 20),
                         (unsigned long long)(m.available >> 20), swap_used,
                         (unsigned long long)(m.swap_total >> 20),
-                        m.psi_full >= 0.0 ? ", memory stalls" : "");
+                        m.psi_full >= 5.0 ? ", memory stalls" : "");
             std::fflush(stdout);
             logged = current;
             last_log = now;
