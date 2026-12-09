@@ -29,8 +29,14 @@ for entry in "${files[@]}"; do
         continue
     fi
     rm -f "$file"
-    echo "fetch   $name"
-    curl -sfL --retry 3 -o "$file.part" "$url" || { rm -f "$file.part"; echo "Cannot download $url" >&2; exit 1; }
+    # The GPL-3.0 text is in this repository already (same sha256): gnu.org refuses some CI runners.
+    if [[ $name == GPL-3.0.txt && -f tools/android/mesa-patches/v37/LICENSE.GPL-3.0 ]]; then
+        cp tools/android/mesa-patches/v37/LICENSE.GPL-3.0 "$file.part"
+        echo "copy    $name (tools/android/mesa-patches/v37/LICENSE.GPL-3.0)"
+    else
+        echo "fetch   $name"
+        curl -sfL --retry 3 -o "$file.part" "$url" || { rm -f "$file.part"; echo "Cannot download $url" >&2; exit 1; }
+    fi
     if ! echo "$sha  $file.part" | sha256sum -c --quiet - 2>/dev/null; then
         echo "sha256 mismatch for $name from $url (expected $sha, got $(sha256sum "$file.part" | cut -d' ' -f1))" >&2
         rm -f "$file.part"; exit 1
