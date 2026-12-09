@@ -80,6 +80,8 @@ final class LogReport {
             tail(zip,new File(base,"logs/android-game.prev.log"),"android-game.prev.log",LOG_CAP,removed);
             tail(zip,new File(base,"logs/aot-build.log"),"aot-build.log",LOG_CAP,removed); // building the native code on the phone (AotBuildService)
             tail(zip,new File(base,"logs/aot-compile.txt"),"aot-compile.txt",LOG_CAP,removed); // the tool's compile.txt of the last run
+            tail(zip,new File(base,"logs/aot-misses.log"),"aot-misses.log",LOG_CAP,removed); // ds3-native: where native code was missing, with backtraces
+            tail(zip,new File(base,"logs/missing-imports.log"),"missing-imports.log",LOG_CAP,removed); // ds3-native: PS4 functions the runtime lacks (BB_UNRESOLVED)
             tail(zip,AtlasDoorLog.file(base),"atlas-doors.log",LOG_CAP,removed); // the map's door-flag calibration log (Atlas, Debug), when it was on
             String settings=settings(zip,new File(base,"bbport.ini"));
             String shaders=shaders(zip,new File(base,"logs/failed-shaders"));
