@@ -178,8 +178,17 @@ void Watch() {
     const char* memlog_env = std::getenv("BB_MEMLOG");
     const bool memlog = !(memlog_env && memlog_env[0] == '0');
     auto last_breakdown = clock::now() - std::chrono::seconds(10);
+    // ds3-native: BB_MEM_CRITICAL_MB / BB_MEM_TIGHT_MB (512 / 1024; run-bionic.sh: 800 / 1400 on devices under 10 GB,
+    // where Android stopped DS3 with 260-450 MB still available). Checked every second while tight, 2 s otherwise.
+    const auto mb_env = [](const char* name, u64 fallback) {
+        const char* env = std::getenv(name);
+        const u64 v = env && *env ? std::strtoull(env, nullptr, 10) : 0;
+        return (v ? v : fallback) * MiB;
+    };
+    const u64 critical_below = mb_env("BB_MEM_CRITICAL_MB", 512), tight_below = mb_env("BB_MEM_TIGHT_MB", 1024);
+    bool was_tight = false;
     while (true) {
-        std::this_thread::sleep_for(std::chrono::seconds(2));
+        std::this_thread::sleep_for(std::chrono::milliseconds(was_tight ? 1000 : 2000));
         const Memory m = Read();
         if (!m.have) {
             continue;
@@ -188,9 +197,10 @@ void Watch() {
             m.swap_total ? double(m.swap_total - std::min(m.swap_free, m.swap_total)) /
                                double(m.swap_total) * 100.0
                          : 0.0;
-        const bool critical = m.available < 512 * MiB || swap_used > 80.0 || m.psi_full >= 15.0;
-        const bool tight = critical || m.available < 1024 * MiB || swap_used > 50.0 ||
+        const bool critical = m.available < critical_below || swap_used > 80.0 || m.psi_full >= 15.0;
+        const bool tight = critical || m.available < tight_below || swap_used > 50.0 ||
                            m.psi_full >= 5.0;
+        was_tight = tight;
         const bool relaxed = m.available > 2048 * MiB && swap_used < 40.0 &&
                              (m.psi_full < 0.0 || m.psi_full < 1.0);
         u64 next = current;

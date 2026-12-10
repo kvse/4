@@ -2481,7 +2481,9 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
     const u64 bytes = CopyBytes();
     BbStats::vram_copy_bytes.store(bytes, std::memory_order_relaxed);
     BbStats::vram_copy_queue_length.store(copy_fifo.size(), std::memory_order_relaxed);
-    const u64 cap = CopyCapBytes(), low = cap - cap / 10;
+    // ds3-native: nearly out of memory, the cap is 0: every copy idle for 2 s goes (187 MiB of idle copies stayed under
+    // the 256 MiB cap when an 8 GB device ran out at DS3's save load).
+    const u64 cap = BbGcBudget::Critical() ? 0 : CopyCapBytes(), low = cap - cap / 10;
     if (bytes > cap) {
         copy_fifo_draining = true;
     } else if (bytes <= low) {
@@ -2871,12 +2873,17 @@ void BufferCache::RepackResidency(u32 now) {
         const char* env = std::getenv("BB_ARENA_REPACK_MBPS");
         return (env && *env ? std::strtoull(env, nullptr, 10) : 32) << 20;
     }();
+    // ds3-native: while memory is short, repack from 32 MiB of free slots at up to 128 MiB a second (212 MiB of the
+    // arena's 721 MiB were free slots in half-used chunks when an 8 GB device ran out at DS3's save load).
+    const bool short_memory = BbGcBudget::Short();
+    const u64 threshold_now = short_memory ? std::min<u64>(threshold, 32_MB) : threshold;
+    const u64 rate_now = short_memory ? std::max<u64>(rate, 128_MB) : rate;
     u64 allocated = 0;
     for (const auto& [memory, chunk] : residency_chunks) {
         allocated += chunk.size;
     }
     const u64 free_bytes = free_slot_count * block_size;
-    if (free_bytes == 0 || (free_bytes < threshold && free_bytes * 4 <= allocated)) {
+    if (free_bytes == 0 || (free_bytes < threshold_now && free_bytes * 4 <= allocated)) {
         repack_source = VK_NULL_HANDLE;
         return;
     }
@@ -2909,7 +2916,7 @@ void BufferCache::RepackResidency(u32 now) {
         repack_source = source->first;
     }
     // Its copies, at most the second's budget.
-    const u64 budget = std::max<u64>(rate >> block_shift, 1);
+    const u64 budget = std::max<u64>(rate_now >> block_shift, 1);
     std::vector<std::pair<u64, u64>> live; // block, byte offset in the source
     for (const auto& range : resident_ranges) {
         if (static_cast<VkDeviceMemory>(range.memory) != repack_source) {

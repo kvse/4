@@ -175,3 +175,13 @@ written by the shader, and copy mode staged each whole (896 MiB of staging at ch
   uploaded it: one compute shader (1550f894) binds written texel buffers of 134-1375 MiB, and the game-memory copies
   reached 1.2-1.4 GB. The range given to the buffer cache (sync, residency, write tracking, image invalidation) is
   now capped like the descriptor (the device range less 4 KiB for the alignment).
+
+## Shedding earlier (2026-12-10)
+
+After capping the bindings, game-memory copies fell to 384-721 MiB, but both runs still ended with 260-450 MB
+available (212 MiB of the arena free slots in half-used chunks, 187 MiB of VRAM copies idle under the cap):
+- arena repack while memory is short: from 32 MiB of free slots, up to 128 MiB a second (128 MiB / 32 MiB a second
+  otherwise);
+- VRAM copies: the cap is 0 while memory is critical (every copy idle for 2 s goes);
+- the watcher's thresholds are settable (`BB_MEM_CRITICAL_MB`, `BB_MEM_TIGHT_MB`: 512 / 1024), 800 / 1400 on devices
+  under 10 GB, checked every second while tight.

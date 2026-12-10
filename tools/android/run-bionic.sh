@@ -295,6 +295,8 @@ if [ "$mem_total_mb" -gt 0 ] && [ "$mem_total_mb" -lt 10240 ]; then small_ram=1;
 if [ "$small_ram" = 1 ]; then
     # ds3-native: each staging ring kept 512 MB of blocks for good (BB_STAGING_KEEP_MB): 64 MB on 8 GB devices.
     export BB_STAGING_KEEP_MB=${BB_STAGING_KEEP_MB:-64}
+    # ds3-native: Android stopped DS3 with 260-450 MB available: start shedding earlier there.
+    export BB_MEM_CRITICAL_MB=${BB_MEM_CRITICAL_MB:-800} BB_MEM_TIGHT_MB=${BB_MEM_TIGHT_MB:-1400}
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-8}
 else
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
