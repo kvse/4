@@ -231,3 +231,15 @@ With 395 MB of uploads' game copies in zram, the next run stayed in game longer 
 (memory stalls): what remains is mostly unswappable GPU memory (textures 369 MB in 840, game-memory copies 784 MB).
 Quarter quality skips at most two levels and stops at 512 texels (a 1024 texture loses one, a 512 one none). `eighth`
 (settings: "Eighth (8 GB devices)", `BB_TEXTURE_QUALITY=eighth`) skips up to three, down to 256 texels.
+
+## Paged fault-ins as GPU data; zram for cold data only (2026-12-10)
+
+- The armour stayed in one place, flickering: a page brought in by a fault was not marked GPU-modified until the
+  next bind of the skinning shader, so draws could read the range in place from the game's memory (unified memory)
+  rather than the GPU's copy. Pages faulted in within a range a paged binding writes (`paged_written`) are marked at
+  once (`BufferCache::OnPagedFault`), and a line every 5 s counts the fault-ins.
+- 2.2 GB went to zram while only ~250 MB stayed out (stalls, 14 FPS): uploads of data the game rewrites each frame
+  were paged out every time. A 64 KiB block paged out in the last 30 s and uploaded again stays in RAM
+  (`BbPageout::PagedAt`, a lazily committed table; the memory line counts what was left).
+- `onTrimMemory()` reaches the app's process, not the game's (run-bionic.sh starts it as a native process); the
+  watcher already follows MemAvailable and PSI every second there.

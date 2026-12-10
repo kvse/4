@@ -270,6 +270,11 @@ public:
     static bool CopyPagedActive();
     /// ds3-native: the record of such a binding (the shader reads it: guest address, size, trash address).
     std::pair<const Buffer*, u64> CopyPagedRecord(VAddr address, u64 size, bool is_written);
+    /// ds3-native: a page brought in by a fault (FaultManager): inside a range a paged binding writes, it holds the
+    /// GPU's data from now on (marked GPU-modified, so draws read the GPU's copy, not the game's memory).
+    void OnPagedFault(VAddr start, VAddr end);
+    /// ds3-native: ranges written by paged bindings (merged; a handful in DS3: the skinning pools).
+    std::vector<std::pair<VAddr, VAddr>> paged_written;
     /// BB_LAYER_GPU_WRITES: where GPU writes may land in VRAM copies: 0 nowhere (in place), 1 (the
     /// default) in blocks the CPU has not written since they were handed out (layer_cpu_blocks:
     /// render targets and other GPU-only data), 2 anywhere.

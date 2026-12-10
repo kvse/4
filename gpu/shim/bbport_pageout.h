@@ -10,7 +10,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <chrono>
 #include "bbport_gc_budget.h"
+#include "bbport_lazy_array.h"
 
 #ifndef MADV_PAGEOUT
 #define MADV_PAGEOUT 21
@@ -18,6 +20,24 @@
 
 namespace BbPageout {
 inline std::atomic<std::uint64_t> bytes{0}; ///< paged out so far
+inline std::atomic<std::uint64_t> hot_skipped{0}; ///< bytes left in RAM: uploaded again soon after a page-out
+
+/// Per 64 KiB block of the 40-bit space: the second (since start, +1) it last went to zram; 0 never. Data the game
+/// rewrites every frame came straight back (2.2 GB sent to zram, ~250 MB of it staying out: stalls, 14 FPS): a block
+/// uploaded again within 30 s of its page-out is hot and stays.
+inline std::uint32_t* PagedAt(std::uint64_t block) {
+    static LazyZeroArray<std::uint32_t>* table = [] {
+        auto* t = new LazyZeroArray<std::uint32_t>();
+        t->assign(std::size_t{1} << 24, 0);
+        return t;
+    }();
+    return block < table->size() ? &(*table)[block] : nullptr;
+}
+inline std::uint32_t NowSeconds() {
+    static const auto start = std::chrono::steady_clock::now();
+    return static_cast<std::uint32_t>(
+               std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count()) + 1;
+}
 
 inline bool Enabled() {
     static const bool on = [] {
@@ -39,6 +59,20 @@ inline void AfterUpload(std::uintptr_t address, std::uint64_t size) {
     const std::uintptr_t last = (address + size) & ~(page - 1);
     if (last <= first) {
         return;
+    }
+    const std::uint32_t now = NowSeconds();
+    const std::uint64_t first_block = first >> 16, last_block = (last - 1) >> 16;
+    for (std::uint64_t b = first_block; b <= last_block; ++b) {
+        const std::uint32_t* at = PagedAt(b);
+        if (at && *at != 0 && now - *at < 30) {
+            hot_skipped.fetch_add(last - first, std::memory_order_relaxed);
+            return;
+        }
+    }
+    for (std::uint64_t b = first_block; b <= last_block; ++b) {
+        if (std::uint32_t* at = PagedAt(b)) {
+            *at = now; // racy between copy threads: a lost update only pages out once more
+        }
     }
     if (madvise(reinterpret_cast<void*>(first), last - first, MADV_PAGEOUT) == 0) {
         bytes.fetch_add(last - first, std::memory_order_relaxed);

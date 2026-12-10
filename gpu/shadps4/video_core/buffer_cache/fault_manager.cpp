@@ -181,6 +181,7 @@ void FaultManager::ProcessFaultBuffer() {
             // table entry 0 for good); the block goes to the back of the queue.
             (void)buffer_cache.ObtainBuffer(start, end - start, false, false,
                                             buffer_cache.CopyQueueActive());
+            buffer_cache.OnPagedFault(start, end); // ds3-native
         });
         fault_areas[area] = 0;
     });

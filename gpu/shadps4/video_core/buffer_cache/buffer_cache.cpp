@@ -5622,6 +5622,18 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
     const u64 end = ((address + size - 1) >> block_shift) + 1;
     NoteUse(address, size);
     if (is_written) {
+        bool known = false;
+        for (auto& [s0, e0] : paged_written) {
+            if (address < e0 && address + size > s0) {
+                s0 = std::min<VAddr>(s0, address);
+                e0 = std::max<VAddr>(e0, address + size);
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            paged_written.emplace_back(address, address + size);
+        }
         // Where it writes is unknown: the resident blocks of the range may hold GPU data from now on (copy mode's
         // tracking then downloads before the CPU reads, and keeps uploads from overwriting it). A block made resident
         // by a fault is uploaded first and written by the next use, which marks it here.
@@ -5652,5 +5664,27 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
                     "(BB_PAGED_OVERSIZE=1; pages fault in on first use)\n");
     }
     return {&stream_buffer, offset};
+}
+} // namespace VideoCore
+
+namespace VideoCore {
+void BufferCache::OnPagedFault(VAddr start, VAddr end) {
+    static std::atomic<u64> pages{0}, marked{0};
+    static auto last_log = std::chrono::steady_clock::now();
+    pages.fetch_add((end - start) >> block_shift, std::memory_order_relaxed);
+    for (const auto& [s0, e0] : paged_written) {
+        const VAddr s1 = std::max(start, s0), e1 = std::min(end, e0);
+        if (s1 < e1) {
+            gpu_modified_ranges.Add(s1, e1 - s1);
+            marked.fetch_add((e1 - s1) >> block_shift, std::memory_order_relaxed);
+        }
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_log >= std::chrono::seconds(5)) {
+        last_log = now;
+        std::printf("Guest memory: page faults brought in %llu blocks so far (%llu in paged write ranges, marked as GPU "
+                    "data); %zu paged write ranges\n",
+                    (unsigned long long)pages.load(), (unsigned long long)marked.load(), paged_written.size());
+    }
 }
 } // namespace VideoCore
