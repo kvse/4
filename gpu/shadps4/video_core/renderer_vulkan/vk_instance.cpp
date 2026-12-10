@@ -915,9 +915,11 @@ void Instance::CreateAllocator() {
     static const VmaDeviceMemoryCallbacks memory_callbacks = {
         .pfnAllocate = [](VmaAllocator, uint32_t, VkDeviceMemory, VkDeviceSize size, void*) {
             BbStats::device_alloc_bytes.fetch_add(size, std::memory_order_relaxed);
+            BbStats::vma_alloc_bytes.fetch_add(size, std::memory_order_relaxed);
         },
         .pfnFree = [](VmaAllocator, uint32_t, VkDeviceMemory, VkDeviceSize size, void*) {
             BbStats::device_free_bytes.fetch_add(size, std::memory_order_relaxed);
+            BbStats::vma_free_bytes.fetch_add(size, std::memory_order_relaxed);
         },
     };
 

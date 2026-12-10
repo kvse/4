@@ -15,6 +15,7 @@
 //   between:  held.
 // Changes are logged at most once every 5 s.
 #include "bbport_gc_budget.h"
+#include "bbport_uma.h"
 #include "bbport_toggles.h"
 
 #include <pthread.h>
@@ -111,19 +112,57 @@ void LogBreakdown(const Memory& m, double swap_used, bool tight, bool critical, 
     const Process p = ReadProcess();
     const u64 dev_alloc = load(BbStats::device_alloc_bytes), dev_free = load(BbStats::device_free_bytes);
     const u64 device = dev_alloc > dev_free ? dev_alloc - dev_free : 0;
+    const u64 vma_alloc = load(BbStats::vma_alloc_bytes), vma_free = load(BbStats::vma_free_bytes);
+    const u64 vma = vma_alloc > vma_free ? vma_alloc - vma_free : 0;
     std::printf("Memory: process anon %llu + shmem %llu + file %llu MB, swapped %llu MB | system free "
-                "%llu MB, swap %.0f%% of %llu MB%s | Vulkan %llu MB: images %llu MB (%llu textures, "
+                "%llu MB, swap %.0f%% of %llu MB%s | Vulkan %llu MB: VMA blocks %llu MB, images %llu MB (%llu textures, "
                 "%llu MB as on PS4), game memory copies %llu MB (%llu unused), VRAM copies %llu MB "
                 "(idle %llu), staging %llu MB; texture collector %llu of %llu MB%s\n",
                 mb(p.rss_anon), mb(p.rss_shmem), mb(p.rss_file), mb(p.swap), mb(m.available),
                 swap_used, mb(m.swap_total), m.psi_full >= 0.0 && m.psi_full >= 1.0 ? ", stalls" : "",
-                mb(device), mb(load(BbStats::vk_image_bytes)),
+                mb(device), mb(vma), mb(load(BbStats::vk_image_bytes)),
                 (unsigned long long)load(BbStats::live_images), mb(load(BbStats::live_image_bytes)),
                 mb(load(BbStats::residency_alloc_bytes)), mb(load(BbStats::residency_unused_bytes)),
                 mb(load(BbStats::vram_copy_bytes)), mb(load(BbStats::vram_idle_bytes)),
                 mb(load(BbStats::staging_bytes)), mb(load(BbStats::gc_used_bytes)), mb(budget_now),
                 critical ? " [critical]" : tight ? " [tight]" : "");
     std::fflush(stdout);
+}
+
+// ds3-native: where copy mode's copies come from and why unified memory did not share a binding, every breakdown:
+// the arena by the binding class that made each block resident (duplicating game memory in RAM), and the refusals
+// since the last line.
+void LogCopies() {
+    using namespace BbUma;
+    const auto mb = [](u64 v) { return (unsigned long long)(v >> 20); };
+    const auto load = [](const std::atomic<u64>& a) { return a.load(std::memory_order_relaxed); };
+    char arena[256];
+    int at = 0;
+    for (std::size_t c = 0; c < ClassCount; ++c) {
+        const u64 dup = load(counters.arena_bytes[c][1]), gpu_only = load(counters.arena_bytes[c][0]);
+        if (dup + gpu_only >= (1ull << 20) && at < (int)sizeof(arena) - 48) {
+            at += std::snprintf(arena + at, sizeof(arena) - at, " %s %llu+%llu", ClassName(static_cast<Class>(c)),
+                                mb(dup), mb(gpu_only));
+        }
+    }
+    if (at == 0) std::snprintf(arena, sizeof(arena), " none");
+    struct Last { u64 written, gpu_data, cross, mapping, dynamic, image, cls, bound, bound_bytes; };
+    static Last last{};
+    u64 cls = 0;
+    for (const auto& c : counters.refused_class) cls += load(c);
+    const Last now{load(counters.refused_written), load(counters.refused_gpu_data), load(counters.refused_cross),
+                   load(counters.refused_mapping), load(counters.refused_dynamic), load(counters.refused_image), cls,
+                   load(counters.direct_bindings), load(counters.direct_bytes)};
+    std::printf("Memory copies: arena by class (MB duplicating game memory + GPU-only):%s | bindings since last line: "
+                "%llu shared (%llu MB); not shared: %llu GPU-written, %llu over GPU data, %llu crossing a granule, "
+                "%llu outside one mapping, %llu CPU-rewritten, %llu over a GPU image, %llu class off\n",
+                arena, (unsigned long long)(now.bound - last.bound), mb(now.bound_bytes - last.bound_bytes),
+                (unsigned long long)(now.written - last.written), (unsigned long long)(now.gpu_data - last.gpu_data),
+                (unsigned long long)(now.cross - last.cross), (unsigned long long)(now.mapping - last.mapping),
+                (unsigned long long)(now.dynamic - last.dynamic), (unsigned long long)(now.image - last.image),
+                (unsigned long long)(now.cls - last.cls));
+    std::fflush(stdout);
+    last = now;
 }
 
 void Watch() {
@@ -184,6 +223,7 @@ void Watch() {
         const auto now = clock::now();
         if (memlog && now - last_breakdown >= std::chrono::seconds(tight ? 4 : 10)) {
             LogBreakdown(m, swap_used, tight, critical, current);
+            LogCopies();
             last_breakdown = now;
         }
         if (current != logged && now - last_log >= std::chrono::seconds(5)) {
