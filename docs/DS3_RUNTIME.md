@@ -328,3 +328,17 @@ middle of the load. With `BB_STAGING_LEAN=1`, the staging trims and the throttle
 - draws wait for the GPU when staging passes `BB_STAGING_THROTTLE_MB`
 
 run-bionic.sh sets it on devices under 10 GB.
+
+## Texture collector without the arena; throttle keeps one submission running
+
+- The texture collector's usage no longer counts the arena's copies of game memory (`residency_alloc_bytes`); the
+  buffer cache returns those itself. While exploring, the usage stayed at 1.5-1.9 GB against a 1 GB budget with
+  only 320-360 MB of images. Every texture unused for a second was evicted and uploaded again: hundreds per 10 s.
+- The upload throttle flushes and waits for the submissions before the newest one, so the newest keeps running.
+  Before, `Finish` idled the GPU: 769 waits in a few minutes of exploring, with the frame rate falling to 13. With
+  `BB_STAGING_LEAN` alone (memory not short), the limit is twice `BB_STAGING_THROTTLE_MB`.
+
+In-game, copies duplicating game memory by reason (first area, a few minutes of exploring): crossing a granule
+260-280 MB (small bindings) + 60-85 MB (larger ones), written over a granule 145-257 MB, CPU-rewritten 22-120 MB,
+written within a granule 22 MB. Multi-granule shared memory would address about 350 MB of crossing copies, and
+with GPU writes into shared memory, up to another 250 MB.

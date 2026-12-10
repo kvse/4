@@ -1399,6 +1399,12 @@ void TextureCache::GarbageCollectImages() {
         const u64 shared = BbGuestMemory::UmaSharedBytes() +
                            (BbGuestMemory::Unified() ? BbGuestMemory::ChunkBytes() : 0);
         total_used_memory = total_used_memory > shared ? total_used_memory - shared : 0;
+        // ds3-native: nor the arena's copies of game memory (VRAM copies): the buffer cache returns those itself (its
+        // FIFO, copy-back). Counted, they held the usage at 1.5-1.9 GB against a 1 GB budget while DS3's images took
+        // 320-360 MB: every texture unused for a second was evicted and uploaded again (hundreds per 10 s), and the
+        // uploads made draws wait for the GPU (13 FPS while exploring).
+        const u64 arena = BbStats::residency_alloc_bytes.load(std::memory_order_relaxed);
+        total_used_memory = total_used_memory > arena ? total_used_memory - arena : 0;
         // bbport: on integrated GPUs (Steam Deck) the usage covers system-memory heaps holding
         // much more than images (buffers backing guest memory), and the startup budget left
         // ~1 GB after its 8 GB system reserve: usage stayed above the critical mark, so the

@@ -1659,7 +1659,8 @@ void Rasterizer::ThrottleUploads() {
     }
     // All the pool holds (an area loading presents few frames, and only frames trimmed it), at most every 100 ms.
     auto& pool = runtime.GetStagingPool();
-    if (pool.TotalBytes() <= limit) {
+    // ds3-native: twice the limit while memory is not short (BB_STAGING_LEAN alone: the save load's burst).
+    if (pool.TotalBytes() <= (BbGcBudget::Short() ? limit : 2 * limit)) {
         return;
     }
     static auto last = std::chrono::steady_clock::time_point{};
@@ -1674,7 +1675,11 @@ void Rasterizer::ThrottleUploads() {
                     (unsigned long long)throttles.load(std::memory_order_relaxed),
                     (unsigned long long)(limit >> 20));
     }
-    Finish();
+    // ds3-native: the work recorded so far is submitted and the submissions before it waited for; the newest keeps
+    // running (Finish waited for all of it: the GPU sat idle while the next commands were recorded, 769 times in a few
+    // minutes of exploring).
+    const u64 submitted = Flush();
+    scheduler.Wait(submitted > 1 ? submitted - 1 : submitted);
     pool.TrimNow();
 }
 
