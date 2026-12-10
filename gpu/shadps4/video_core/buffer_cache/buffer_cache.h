@@ -262,6 +262,13 @@ public:
     [[nodiscard]] static bool LayerMirrored(VAddr addr, u64 size);
     /// Paged bindings in use (BB_LAYER_PAGED=0: off); GPU-written data in VRAM (BB_LAYER_GPU_WRITES).
     static bool LayerPagedActive();
+    /// ds3-native: copy mode, bindings larger than the device's storage range go through the page table
+    /// (BB_PAGED_OVERSIZE=1): a descriptor cannot hold them (DS3's skinning shader writes texel buffers of up to
+    /// 1375 MiB; capped, armour and helmets stayed behind). Pages not resident yet fault (the fault buffer) and are
+    /// made resident for the next use: only the blocks a shader touches take memory.
+    static bool CopyPagedActive();
+    /// ds3-native: the record of such a binding (the shader reads it: guest address, size, trash address).
+    std::pair<const Buffer*, u64> CopyPagedRecord(VAddr address, u64 size, bool is_written);
     /// BB_LAYER_GPU_WRITES: where GPU writes may land in VRAM copies: 0 nowhere (in place), 1 (the
     /// default) in blocks the CPU has not written since they were handed out (layer_cpu_blocks:
     /// render targets and other GPU-only data), 2 anywhere.

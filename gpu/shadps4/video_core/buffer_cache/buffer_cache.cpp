@@ -5598,3 +5598,50 @@ bool BufferCache::VramPromotionsPaused() {
     return full;
 }
 } // namespace VideoCore
+
+namespace VideoCore {
+bool BufferCache::CopyPagedActive() {
+    static const bool active = [] {
+        const char* env = std::getenv("BB_PAGED_OVERSIZE");
+        return env && env[0] == '1';
+    }();
+    return active && !LayerActive();
+}
+
+std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 size, bool is_written) {
+    const u64 first = address >> block_shift;
+    const u64 end = ((address + size - 1) >> block_shift) + 1;
+    NoteUse(address, size);
+    if (is_written) {
+        // Where it writes is unknown: the resident blocks of the range may hold GPU data from now on (copy mode's
+        // tracking then downloads before the CPU reads, and keeps uploads from overwriting it). A block made resident
+        // by a fault is uploaded first and written by the next use, which marks it here.
+        resident_ranges.ForEachInRange(first, end, [&](const Backing& backing) {
+            const u64 s = std::max(first, backing.start), e = std::min(end, backing.end);
+            if (s < e) {
+                gpu_modified_ranges.Add(s << block_shift, (e - s) << block_shift);
+            }
+        });
+    }
+    if (!layer_trash) {
+        layer_trash = std::make_unique<Buffer>(instance, 0, 64_KB, MemoryType::DeviceLocal,
+                                               "bbport paged trash");
+    }
+    const vk::DeviceAddress trash = layer_trash->BufferDeviceAddress();
+    const u32 record[8] = {static_cast<u32>(address),
+                           static_cast<u32>(address >> 32),
+                           static_cast<u32>(std::min<u64>(size, 0xFFFFFFFFull)),
+                           0, // no write-through
+                           static_cast<u32>(trash),
+                           static_cast<u32>(trash >> 32),
+                           0,
+                           0};
+    const u64 offset = stream_buffer.Copy(record, sizeof(record), instance.StorageMinAlignment());
+    static std::atomic<bool> logged{false};
+    if (!logged.exchange(true, std::memory_order_relaxed)) {
+        std::printf("Guest memory: bindings over the device's storage range go through the page table "
+                    "(BB_PAGED_OVERSIZE=1; pages fault in on first use)\n");
+    }
+    return {&stream_buffer, offset};
+}
+} // namespace VideoCore

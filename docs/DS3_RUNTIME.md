@@ -194,3 +194,17 @@ available (212 MiB of the arena free slots in half-used chunks, 187 MiB of VRAM 
   check, and the ring was trimmed only per frame (few while an area loads). It now looks at all the pool holds
   (`TotalBytes`), at most every 100 ms, and after the GPU finishes frees the ring blocks beyond the kept ones and the
   dedicated buffers at once (`TrimNow`).
+
+## Paged access for oversized bindings (2026-12-10)
+
+In game, armour pieces and the helmet floated away from the body: the skinning compute shader 1550f894 writes into
+texel buffers that run from their base to the end of one of three pools (134-1375 MiB); capped at 128 MiB, writes
+past the cap were dropped. With `BB_PAGED_OVERSIZE=1` (run-bionic.sh, copy mode) bindings over the device's storage
+range go through copy mode's BDA page table, as layer memory's paged buffers do:
+- the shader compiler pages buffers from `Shader::paged_buffer_min_size` (the device range + 1) and, with
+  `Profile::paged_faults`, gives paged shaders the fault buffer; a paged access to a page with no table entry marks it
+  (`paged_fault`, as DMA's get_bda_pointer does), and the fault manager makes it resident for the next use;
+- the binding is a 32-byte record (`BufferCache::CopyPagedRecord`: guest address, size, trash address); written
+  bindings mark the range's resident blocks GPU-modified;
+- only the blocks a shader touches take memory (no whole-range residency or upload). The first write to a block
+  that was not resident goes to the trash buffer: one frame late, once per block.

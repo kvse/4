@@ -211,6 +211,13 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
                 .used_types = IR::Type::U64,
                 .buffer_type = BufferType::BdaPagetable,
             });
+            if (profile.paged_faults) {
+                info.buffers.push_back({
+                    .used_types = IR::Type::U32,
+                    .buffer_type = BufferType::FaultBuffer,
+                    .is_written = true,
+                });
+            }
         }
     }
 }

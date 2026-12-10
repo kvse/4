@@ -940,6 +940,7 @@ void EmitContext::DefineBuffers() {
             bda_pagetable_index = buffers.size();
         } else if (desc.buffer_type == BufferType::FaultBuffer) {
             fault_buffer_index = buffers.size();
+            has_fault_buffer = true;
         }
 
         // Define aliases depending on the shader usage.
@@ -1281,6 +1282,33 @@ Id EmitContext::DefineUfloatM5ToFloat32(u32 mantissa_bits, const std::string_vie
     return func;
 }
 
+// ds3-native: paged_fault(page, fault): when `fault`, sets the page's bit in the fault buffer (1 bit per page, as
+// get_bda_pointer does for DMA); the fault manager makes the page resident and fills its table entry for the next use.
+Id EmitContext::DefinePagedFault() {
+    const auto func_type{TypeFunction(void_id, U32[1], U1[1])};
+    const auto func{OpFunction(void_id, spv::FunctionControlMask::MaskNone, func_type)};
+    const auto page{OpFunctionParameter(U32[1])};
+    const auto fault{OpFunctionParameter(U1[1])};
+    Name(func, "paged_fault");
+    AddLabel();
+    const auto fault_label{OpLabel()};
+    const auto merge_label{OpLabel()};
+    OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
+    OpBranchConditional(fault, fault_label, merge_label);
+    AddLabel(fault_label);
+    const auto& fault_buffer{buffers[fault_buffer_index]};
+    const auto [fault_buffer_id, fault_pointer_type] = fault_buffer.Alias(PointerType::U32);
+    const auto page_div32{OpShiftRightLogical(U32[1], page, ConstU32(5U))};
+    const auto page_mask{OpShiftLeftLogical(U32[1], u32_one_value, OpBitwiseAnd(U32[1], page, ConstU32(31U)))};
+    const auto fault_ptr{OpAccessChain(fault_pointer_type, fault_buffer_id, u32_zero_value, page_div32)};
+    OpStore(fault_ptr, OpBitwiseOr(U32[1], OpLoad(U32[1], fault_ptr), page_mask));
+    OpBranch(merge_label);
+    AddLabel(merge_label);
+    OpReturn();
+    OpFunctionEnd();
+    return func;
+}
+
 Id EmitContext::DefineGetBdaPointer() {
     const auto caching_pagebits{Constant(U64, static_cast<u64>(profile.sparse_page_shift))};
     const auto caching_pagemask{
@@ -1382,6 +1410,9 @@ void EmitContext::DefineFunctions() {
     if (info.uses_dma) {
         get_bda_pointer = DefineGetBdaPointer();
     }
+    if (info.uses_paged_buffers && profile.paged_faults && has_fault_buffer) {
+        paged_fault = DefinePagedFault();
+    }
 
     if (True(info.readconst_types & Info::ReadConstType::Immediate)) {
         LOG_DEBUG(Render_Recompiler, "Shader {:#x} uses immediate ReadConst", info.pgm_hash);
@@ -1437,6 +1468,11 @@ EmitContext::PagedAccess EmitContext::PagedPointer(const BufferDefinition& buffe
     const Id safe_index = OpSelect(U32[1], in_range, table_index, u32_zero_value);
     const Id entry = OpLoad(U64, OpAccessChain(table_pointer, table, u32_zero_value, safe_index));
     const Id guard = OpLogicalAnd(U1[1], in_range, OpINotEqual(U1[1], entry, u64_zero_value));
+    if (Sirit::ValidId(paged_fault) && !guest_write) {
+        // ds3-native: copy mode's paged bindings: a page in range with no entry (not resident yet) is a fault.
+        OpFunctionCall(void_id, paged_fault, page,
+                       OpLogicalAnd(U1[1], in_range, OpIEqual(U1[1], entry, u64_zero_value)));
+    }
     const Id in_page = OpBitwiseAnd(U64, address, Constant(U64, (u64{1} << shift) - 1));
     const Id target = OpSelect(U64, guard, OpIAdd(U64, entry, in_page), trash);
     return {OpConvertUToPtr(PhysicalPointer(pointee), target), guard};

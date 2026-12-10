@@ -756,6 +756,10 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
     : instance{instance_}, scheduler{scheduler_}, liverpool{liverpool_},
       desc_heap{instance, scheduler.GetWorkSemaphore(), DescriptorHeapSizes} {
     sel.regs = &liverpool->regs;
+    // ds3-native: copy mode pages only the bindings no storage descriptor can hold (set before any shader compiles).
+    if (VideoCore::BufferCache::CopyPagedActive()) {
+        Shader::paged_buffer_min_size.store(u64(instance.MaxStorageBufferRange()) + 1, std::memory_order_relaxed);
+    }
     const auto& vk12_props = instance.GetVk12Properties();
     profile = Shader::Profile{
         .max_viewport_width = instance.GetMaxViewportWidth(),
@@ -819,7 +823,10 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         .needs_clip_distance_emulation = instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
         .supports_shader_stencil_export = instance_.IsShaderStencilExportSupported(),
         // bbport BB_LAYER_MEMORY: buffers over nearly all memory go through the page table.
-        .paged_buffers = VideoCore::BufferCache::LayerPagedActive(),
+        .paged_buffers = VideoCore::BufferCache::LayerPagedActive() ||
+                         VideoCore::BufferCache::CopyPagedActive(),
+        // ds3-native: copy mode's paged bindings fault pages in (the fault buffer).
+        .paged_faults = VideoCore::BufferCache::CopyPagedActive(),
         // The game's buffer copy shader, from its profile (games/).
         .buffer_copy_shader_hash = Game::BufferCopyShader(),
         // bbport: another aspect ratio than 16:9 (part of the profile the shader cache is checked against).

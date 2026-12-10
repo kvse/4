@@ -236,6 +236,10 @@ if [ "${BB_UMA:-0}" = 1 ]; then
     case "$uma_classes_setting" in *[!a-z,]*) uma_classes_setting= ;; esac
     BB_UMA_CLASSES=${BB_UMA_CLASSES:-${uma_classes_setting:-index,vertex,indirect,texel,storage}}
     BB_UMA_VERIFY=${BB_UMA_VERIFY:-512}
+    # ds3-native: bindings larger than the GPU's storage range (128 MB on Adreno) go through the page table, pages
+    # faulting in on first use (DS3's skinning shader writes texel buffers of up to 1375 MB; capped, armour and helmets
+    # stayed behind). BB_PAGED_OVERSIZE=0: capped descriptors as before.
+    export BB_PAGED_OVERSIZE=${BB_PAGED_OVERSIZE:-1}
     for uma_var in BB_UMA_CLASSES BB_UMA_VERIFY BB_UMA_GRANULE_KB BB_UMA_DMA_GPU; do
         eval "uma_val=\${$uma_var:-}"
         [ -z "$uma_val" ] || export "$uma_var"

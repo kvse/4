@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "common/types.h"
 #include "shader_recompiler/ir/type.h"
 #include "video_core/amdgpu/resource.h"
@@ -114,8 +115,13 @@ using BufferResourceList = boost::container::static_vector<BufferResource, NUM_B
 /// one buffer) is reached through the page table, not as one bound range: the game's memory is
 /// in several buffers (its chunks, VRAM mirrors). docs/MEMORY_MODULE_PLAN.ru.md.
 constexpr u64 PagedBufferMinSize = u64{64} << 20;
+/// ds3-native: the size from which a guest buffer is paged (PagedBufferMinSize for layer memory). Copy mode's paged
+/// bindings (BufferCache::CopyPagedActive) set it once, before any shader is compiled, to just over the device's storage
+/// range: only bindings no descriptor can hold go through the page table.
+inline std::atomic<u64> paged_buffer_min_size{PagedBufferMinSize};
 inline bool IsPagedBuffer(bool enabled, const AmdGpu::Buffer& sharp) {
-    return enabled && sharp.base_address != 0 && u64(sharp.GetSize()) >= PagedBufferMinSize;
+    return enabled && sharp.base_address != 0 &&
+           u64(sharp.GetSize()) >= paged_buffer_min_size.load(std::memory_order_relaxed);
 }
 
 enum class MipStorageFallbackMode : u16 {

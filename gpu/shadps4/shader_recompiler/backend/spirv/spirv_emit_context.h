@@ -422,6 +422,8 @@ public:
     Id f32_to_uf10{};
 
     Id get_bda_pointer{};
+    Id paged_fault{};          ///< ds3-native: marks a page in the fault buffer (copy mode's paged bindings)
+    bool has_fault_buffer{};
 
     Id read_const{};
     Id read_const_dynamic{};
@@ -451,6 +453,7 @@ private:
     Id DefineUfloatM5ToFloat32(u32 mantissa_bits, std::string_view name);
 
     Id DefineGetBdaPointer();
+    Id DefinePagedFault();
     std::unordered_map<u32, Id> physical_pointer_types; ///< by pointee Id (PhysicalPointer)
 
     Id DefineReadConst(bool dynamic);

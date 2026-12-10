@@ -2639,6 +2639,7 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
     }
 
     bool uses_dma = false;
+    bool uses_paged = false; // ds3-native: copy mode's paged bindings fault pages in (CopyPagedActive)
 
     static const bool stats = std::getenv("BB_FRAME_STATS") != nullptr;
     if (stats && ((helper_full + helper_partial + helper_serial) & 1023) == 0) {
@@ -2675,6 +2676,7 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
             BindBuffers(*stage, prepared, binding, push_data, set_write_index);
             BindTextures(*stage, prepared, binding, set_write_index, needs_barrier);
             uses_dma |= stage->uses_dma;
+            uses_paged |= stage->uses_paged_buffers;
         }
     } else {
         // bbport: textures on the helper, buffers here. Without mip arrays every stage's
@@ -2712,6 +2714,7 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
             binding.unified += num_descriptors;
             set_write_index += num_descriptors;
             uses_dma |= stage->uses_dma;
+            uses_paged |= stage->uses_paged_buffers;
         }
         bind_helper.Fork(&RunTextureTask, this);
         for (u32 i = 0; i < task.count; ++i) {
@@ -2741,6 +2744,10 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
         buffer_cache.SynchronizeDmaBuffers();
         fault_process_pending = true;
         draw_global_access = true; // bbport: reaches memory by address (copy hoisting)
+    }
+    if (uses_paged && VideoCore::BufferCache::CopyPagedActive()) {
+        fault_process_pending = true;
+        draw_global_access = true; // reaches memory by address
     }
 
     return true;
@@ -3412,12 +3419,17 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
             }
             if (vsharp.base_address == 0 || vsharp.GetSize() == 0) {
                 buffer_infos.emplace_back(VK_NULL_HANDLE, 0, VK_WHOLE_SIZE);
-            } else if (Shader::IsPagedBuffer(VideoCore::BufferCache::LayerPagedActive(), vsharp)) {
+            } else if (Shader::IsPagedBuffer(VideoCore::BufferCache::LayerPagedActive() ||
+                                                 VideoCore::BufferCache::CopyPagedActive(),
+                                             vsharp)) {
                 // bbport BB_LAYER_MEMORY: nearly all memory as one buffer: the shader reaches it
                 // through the page table; the descriptor holds its record. It may touch any
                 // buffer of the game's memory: barriers before it, and after it if it writes.
-                const auto [record, record_offset] = buffer_cache.LayerPagedRecord(
-                    vsharp.base_address, vsharp.GetSize(), desc.is_written);
+                const u64 paged_size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());
+                const auto [record, record_offset] =
+                    VideoCore::BufferCache::LayerPagedActive()
+                        ? buffer_cache.LayerPagedRecord(vsharp.base_address, vsharp.GetSize(), desc.is_written)
+                        : buffer_cache.CopyPagedRecord(vsharp.base_address, paged_size, desc.is_written);
                 // BB_LAYER_PAGED_STATS=1: paged bindings per shader, every 5 s.
                 static const bool paged_stats = std::getenv("BB_LAYER_PAGED_STATS") != nullptr;
                 if (paged_stats) {
