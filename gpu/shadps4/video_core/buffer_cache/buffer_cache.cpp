@@ -955,6 +955,9 @@ void BufferCache::RunGuestCopy(const BbCopy::Item& item) {
     cache->memory->CopySparseMemory(item.source, dst, item.size);
     auto* buffer = reinterpret_cast<Buffer*>(item.extra);
     buffer->Flush(dst - buffer->mapped_data.data(), item.size);
+    // ds3-native: texture snapshots (ObtainSnapshot, 1 MiB pieces) come here: the image will hold the data; the game's
+    // copy goes to zram while memory is short.
+    BbPageout::AfterUpload(item.source, item.size);
 }
 
 // Small guest copies run on the recording thread (it spins for work: no wakeup, and it is

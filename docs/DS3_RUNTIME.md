@@ -221,3 +221,6 @@ game's copy in its memory and the GPU's (~400 MB of vertex and texel duplicates,
 memory is short, the whole pages of the source go to zram (`MADV_PAGEOUT`, `bbport_pageout.h`, 64 KiB and up); the
 game's next access decompresses them. Write tracking is mprotect-based on Android (`BB_UFFD=0`), which swapping keeps.
 `BB_PAGEOUT=0`: off. The memory line counts it ("game copies of uploads sent to zram").
+- (later) Only 146 MB went to zram in a run whose load added ~700 MB of Vulkan memory in seconds: texture snapshots
+  (`ObtainSnapshot`, the copy threads' `RunGuestCopy`, BB_PREUPLOAD=0 on Android) never passed the hook, and upload
+  ranges under 64 KiB were skipped. `RunGuestCopy` pages out too, from 16 KiB.

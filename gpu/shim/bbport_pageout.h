@@ -27,10 +27,10 @@ inline bool Enabled() {
     return on;
 }
 
-/// The whole pages inside [address, address+size), if memory is short. Errors (a range in a shared granule's dma-buf
+/// The whole pages (16 KiB and up) inside [address, address+size), if memory is short. Errors (a range in a shared granule's dma-buf
 /// mapping, an old kernel) are ignored: the pages simply stay.
 inline void AfterUpload(std::uintptr_t address, std::uint64_t size) {
-    constexpr std::uint64_t MinBytes = 64 * 1024;
+    constexpr std::uint64_t MinBytes = 16 * 1024; // uploads come as runs of changed pages
     if (size < MinBytes || !Enabled() || !BbGcBudget::Short()) {
         return;
     }
