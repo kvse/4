@@ -315,3 +315,16 @@ written without a fault stays unmarked; skinning writes it again every frame bef
   exploring.
 - The device-local staging ring (texture detiling scratch, "unnamed DeviceLocal" 16 MiB blocks) keeps one block
   while memory is short, instead of `BB_STAGING_KEEP_MB`'s worth. It held 88-248 MiB.
+
+## Lean staging at all times on small-RAM devices (BB_STAGING_LEAN)
+
+At DS3's save load, staging reached 660 MiB of VMA buffers while 1.5 GB was still free: 248 MiB of device-local
+detiling blocks, 192 MiB of upload blocks and 156 MiB of dedicated buffers. No staging limit applied yet, because
+they only applied once memory counted as short. Memory then went critical, and Android stopped the game in the
+middle of the load. With `BB_STAGING_LEAN=1`, the staging trims and the throttle act as if memory were always short:
+- ring blocks idle for 60 frames go
+- the device-local ring keeps one block
+- dedicated buffers of 64 MiB and up go as soon as the GPU is done with them
+- draws wait for the GPU when staging passes `BB_STAGING_THROTTLE_MB`
+
+run-bionic.sh sets it on devices under 10 GB.

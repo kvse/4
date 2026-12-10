@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 
 namespace BbGcBudget {
 /// The collector's budget in bytes now; 0 when BB_GC_BUDGET_MB is not set (the driver's own
@@ -21,4 +22,18 @@ bool Short();
 /// The system is nearly out of memory (MemAvailable under 512 MB, swap over 80 % full or long
 /// memory stalls): textures and VRAM copies idle for a second or two are freed (ds3-native).
 bool Critical();
+/// ds3-native: BB_STAGING_LEAN=1 (run-bionic.sh on devices under 10 GB): staging is kept as lean as when memory is
+/// short, at all times. DS3's save load filled 600 MB of staging (248 MB of detiling blocks, 192 MB of upload blocks,
+/// 156 MB of dedicated buffers) while 1.5 GB was still free, then ran out before the watcher saw memory get short.
+inline bool StagingLean() {
+    static const bool lean = [] {
+        const char* env = std::getenv("BB_STAGING_LEAN");
+        return env && env[0] == '1';
+    }();
+    return lean;
+}
+/// Short() or StagingLean(): what staging trims on.
+inline bool StagingShort() {
+    return StagingLean() || Short();
+}
 } // namespace BbGcBudget

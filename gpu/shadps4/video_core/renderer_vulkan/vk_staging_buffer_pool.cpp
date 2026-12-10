@@ -251,7 +251,7 @@ u64 StagingBufferPool::TotalBytes() const {
 u64 StagingBufferPool::KeepBlocks(const Ring& ring) const {
     // ds3-native: the device-local ring (texture detiling scratch) keeps one 16 MiB block while memory is short, not
     // BB_STAGING_KEEP_MB's worth: it held 88-248 MiB of idle blocks after DS3's texture streaming bursts on an 8 GB device.
-    if (&ring == &rings[u32(MemoryType::DeviceLocal)] && BbGcBudget::Short()) {
+    if (&ring == &rings[u32(MemoryType::DeviceLocal)] && BbGcBudget::StagingShort()) {
         return std::min<u64>(keep_blocks, 1);
     }
     return keep_blocks;
@@ -283,7 +283,7 @@ void StagingBufferPool::TrimRing(Ring& ring) {
     for (size_t i = blocks.size(); i-- > 0;) {
         const Block& block = blocks[i];
         // ds3-native: idle ring blocks go after 60 frames while memory is short (RING_IDLE_FRAMES otherwise).
-        const u64 ring_idle = BbGcBudget::Short() ? 60 : RING_IDLE_FRAMES;
+        const u64 ring_idle = BbGcBudget::StagingShort() ? 60 : RING_IDLE_FRAMES;
         if (blocks.size() <= KeepBlocks(ring) || frame - block.last_used_frame < ring_idle ||
             !scheduler.IsFree(block.buffer->LastTick())) {
             continue;
@@ -304,7 +304,7 @@ void StagingBufferPool::TrimLarge(std::vector<LargeBuffer>& cache) {
     // ds3-native: a dedicated buffer of 64 MiB or more goes after 60 idle frames (2 s at 30 fps) instead of 3000, and
     // as soon as the GPU is done with it while memory is short (BbGcBudget::Short): two of ~400 MiB held 800 MiB through
     // DS3's character creation on an 8 GB device, a minute and a half after one use each.
-    const bool short_memory = BbGcBudget::Short();
+    const bool short_memory = BbGcBudget::StagingShort();
     std::erase_if(cache, [this, short_memory](const LargeBuffer& entry) {
         const bool big = entry.buffer->SizeBytes() >= 64_MB;
         const u64 idle_frames = !big ? LARGE_IDLE_FRAMES : short_memory ? 0 : 60;

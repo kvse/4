@@ -304,6 +304,9 @@ if [ "$small_ram" = 1 ]; then
     # ds3-native: a draw lets the GPU finish when over 192 MB of staging waits for it while memory is short (the ring
     # reached 432 MB while DS3's first area streamed in).
     export BB_STAGING_THROTTLE_MB=${BB_STAGING_THROTTLE_MB:-192}
+    # ds3-native: and staging stays as lean as when memory is short, all the time: at DS3's save load it reached
+    # 600 MB with 1.5 GB still free, and Android stopped the game before memory counted as short.
+    export BB_STAGING_LEAN=${BB_STAGING_LEAN:-1}
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-8}
     # ds3-native: Vulkan memory blocks of 32 MB instead of 64 (a block goes back to the driver only when empty: images
     # freed here and there left ~130 MB of 64 MB blocks unused while exploring DS3's first area).

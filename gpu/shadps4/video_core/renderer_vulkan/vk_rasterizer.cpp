@@ -1654,7 +1654,7 @@ void Rasterizer::ThrottleUploads() {
         const char* env = std::getenv("BB_STAGING_THROTTLE_MB");
         return (env && *env ? std::strtoull(env, nullptr, 10) : 0) << 20;
     }();
-    if (limit == 0 || !BbGcBudget::Short()) {
+    if (limit == 0 || !BbGcBudget::StagingShort()) {
         return;
     }
     // All the pool holds (an area loading presents few frames, and only frames trimmed it), at most every 100 ms.
