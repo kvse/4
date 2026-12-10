@@ -811,6 +811,8 @@ private:
         u32 seq;
     };
     std::deque<CopyEntry> copy_fifo;
+    u64 copy_back_blocks_second = 0; ///< ds3-native: GPU-data copies copied back in this second
+    u64 copy_back_total_blocks = 0;
     LazyZeroArray<u32> copy_fifo_seq; ///< per block: seq of its live entry, 0 none (pages commit when written)
     u32 copy_fifo_next = 0;
     bool copy_fifo_draining = false;    ///< over the cap: returning down to the low-water mark

@@ -249,3 +249,11 @@ Quarter quality skips at most two levels and stops at 512 texels (a 1024 texture
   and the rasterizer never scheduled the fault scan. In copy mode every program with guest buffers is now compiled
   as possibly paged, the fault scan is scheduled where a paged binding is bound, and ShaderBinaryVersion is 12 (the
   shader cache is rebuilt). The fault-in line also logs its first call.
+
+## Copy-back of idle GPU-data copies (2026-12-10)
+
+Paging works (5606 blocks faulted in, 5447 in the skinning write range) but added ~350 MiB of game-memory copies; the
+FIFO kept 160-320 MiB of idle copies because they held data only the GPU has (`CopyHasGpuData`). While memory is
+critical, an idle copy (2 s, not bound in the last two submissions) with GPU data is copied back into the game's memory
+(`DownloadMemory`, then the tracker's GPU marks when nothing is left), returned like the others, and its pages go to zram.
+32 MiB a second. The FIFO line counts what was copied back.

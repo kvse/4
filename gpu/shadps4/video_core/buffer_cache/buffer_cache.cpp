@@ -2499,6 +2499,7 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
     if (copy_budget_second != now) {
         copy_budget_second = now;
         copy_budget_blocks = std::max<u64>(1, 128_MB >> block_shift);
+        copy_back_blocks_second = 0;
     }
     if (copy_budget_blocks == 0) {
         return;
@@ -2516,9 +2517,33 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
         const bool idle = idle_seconds == 0 ||
                           now - group_use[(entry.block << block_shift) >> USE_GROUP_BITS] >=
                               idle_seconds;
-        if (!idle || BoundRecently(entry.block) || CopyHasGpuData(entry.block)) {
+        if (!idle || BoundRecently(entry.block)) {
             second_chance.push_back(entry);
             continue;
+        }
+        if (CopyHasGpuData(entry.block)) {
+            // ds3-native: nearly out of memory, an idle copy holding data only the GPU has is copied back into the
+            // game's memory first (DownloadMemory, as for a CPU read; the GPU finished writing it 2 s ago or more),
+            // then returned like the others; the game's copy can go to zram. 160-320 MiB of such copies stayed while
+            // an 8 GB device ran out (GPU-written texel buffers, the skinning pages faulted in). 32 MiB a second.
+            const u64 copyback_budget = 32_MB >> block_shift;
+            if (!BbGcBudget::Critical() || copy_back_blocks_second >= copyback_budget) {
+                second_chance.push_back(entry);
+                continue;
+            }
+            const VAddr address = entry.block << block_shift;
+            DownloadMemory(GetArena(entry.block, entry.block), address, block_size);
+            if (!gpu_modified_ranges.Intersects(address, block_size)) {
+                // All of it is in the game's memory now: the tracker's GPU marks (kept by DownloadMemory) go too.
+                memory_tracker->UnmarkRegionAsGpuModified(address, block_size);
+            }
+            ++copy_back_blocks_second;
+            copy_back_total_blocks += 1;
+            if (CopyHasGpuData(entry.block)) {
+                second_chance.push_back(entry); // not all of it came back (tracking): kept
+                continue;
+            }
+            BbPageout::AfterUpload(address, block_size);
         }
         copy_fifo_seq[entry.block] = 0;
         take.push_back(entry.block);
@@ -2556,8 +2581,10 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
         }
         const u64 now_bytes = CopyBytes();
         BbStats::vram_copy_bytes.store(now_bytes, std::memory_order_relaxed);
-        std::printf("Guest memory: %llu VRAM copies returned (FIFO), %llu MiB in use\n",
-                    (unsigned long long)returned, (unsigned long long)(now_bytes >> 20));
+        std::printf("Guest memory: %llu VRAM copies returned (FIFO), %llu MiB in use; %llu MiB of GPU data copied "
+                    "back first so far\n",
+                    (unsigned long long)returned, (unsigned long long)(now_bytes >> 20),
+                    (unsigned long long)((copy_back_total_blocks << block_shift) >> 20));
         std::fflush(stdout);
     }
     // Entries of copies that left another way pile up: drop them now and then.
