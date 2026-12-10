@@ -3373,8 +3373,22 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 }
             } else if (desc.buffer_type == Shader::BufferType::BdaPagetable) {
                 const auto* bda_buffer = buffer_cache.GetBdaPageTableBuffer();
-                buffer_infos.emplace_back(bda_buffer->Handle(), 0, bda_buffer->SizeBytes());
-                hoist_notes.push_back({bda_buffer, 0, bda_buffer->SizeBytes(), false});
+                // ds3-native: the table is 512 MiB (an entry for every 16 KiB block of 40 bits); a storage descriptor
+                // over the device's range (128 MiB on Adreno) read every entry as 0 on Turnip, so every paged access
+                // faulted for good and wrote to the trash page (armour left behind, 1548 of 1585 faults on blocks that
+                // had a copy). The first 128 MiB of entries cover guest addresses up to 256 GiB.
+                const u64 table_range = std::min<u64>(bda_buffer->SizeBytes(), instance.MaxStorageBufferRange());
+                static std::atomic<bool> table_logged{false};
+                if (table_range < bda_buffer->SizeBytes() && !table_logged.exchange(true)) {
+                    std::printf("GPU: page table bound as its first %llu MiB of %llu (the device's storage range; "
+                                "guest addresses up to %llu GiB)\n",
+                                (unsigned long long)(table_range >> 20),
+                                (unsigned long long)(bda_buffer->SizeBytes() >> 20),
+                                (unsigned long long)(((table_range / 8) << buffer_cache.GetSparsePageShift()) >> 30));
+                    std::fflush(stdout);
+                }
+                buffer_infos.emplace_back(bda_buffer->Handle(), 0, table_range);
+                hoist_notes.push_back({bda_buffer, 0, table_range, false});
             } else if (desc.buffer_type == Shader::BufferType::FaultBuffer) {
                 const auto* fault_buffer = buffer_cache.GetFaultBuffer();
                 buffer_infos.emplace_back(fault_buffer->Handle(), 0, fault_buffer->SizeBytes());

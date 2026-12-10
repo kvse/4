@@ -275,3 +275,14 @@ and each time that frame's skinned vertices are lost.
   already has a copy (its page table entry was 0 anyway), the entry is written again.
 - The 5-second fault line now gives different blocks, blocks faulted again, faults on blocks that already had a
   copy, entries filled again, and blocks bound again before a write. It also lists the paged write ranges.
+
+## The page table descriptor was over the device's storage range
+
+The BDA page table is 512 MiB: one entry for every 16 KiB block of the 40-bit space. Shaders bound it as one
+storage descriptor of that size, but Adreno's maxStorageBufferRange is 128 MiB. On Turnip, every entry then read
+as 0. The diagnostics in 812f5c1 showed the effect: only 53 different blocks faulted, but they faulted 7,700
+times, and 99.8% of those faults were on blocks that already had a copy. Refilling the entries did not stop the
+faults. Every paged write went to the trash page, so the skinned armour was never written.
+
+The table is now bound as its first `min(size, maxStorageBufferRange)` bytes. 128 MiB of entries covers guest
+addresses up to 256 GiB, and DS3's pools are at about 70 GiB.
