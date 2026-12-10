@@ -2745,10 +2745,9 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
         fault_process_pending = true;
         draw_global_access = true; // bbport: reaches memory by address (copy hoisting)
     }
-    if (uses_paged && VideoCore::BufferCache::CopyPagedActive()) {
-        fault_process_pending = true;
-        draw_global_access = true; // reaches memory by address
-    }
+    // ds3-native: copy mode's paged bindings set fault_process_pending where they are bound (BindBuffers): every
+    // program with guest buffers says it may page there, and the fault scan is not free.
+    (void)uses_paged;
 
     return true;
 }
@@ -3430,6 +3429,9 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                     VideoCore::BufferCache::LayerPagedActive()
                         ? buffer_cache.LayerPagedRecord(vsharp.base_address, vsharp.GetSize(), desc.is_written)
                         : buffer_cache.CopyPagedRecord(vsharp.base_address, paged_size, desc.is_written);
+                if (!VideoCore::BufferCache::LayerPagedActive()) {
+                    fault_process_pending = true; // ds3-native: pages it misses fault in at the next submit
+                }
                 // BB_LAYER_PAGED_STATS=1: paged bindings per shader, every 5 s.
                 static const bool paged_stats = std::getenv("BB_LAYER_PAGED_STATS") != nullptr;
                 if (paged_stats) {

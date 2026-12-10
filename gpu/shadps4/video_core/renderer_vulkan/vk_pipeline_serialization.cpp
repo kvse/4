@@ -14,7 +14,8 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 11u; // UI edge stretch in vertex shaders (Profile::ui_edge_stretch)
+static constexpr u32 ShaderBinaryVersion = 12u; // ds3-native: copy-mode paged programs (fault marking)
+// previously 11u: // UI edge stretch in vertex shaders (Profile::ui_edge_stretch)
 static constexpr u32 ShaderMetaVersion = 7u; // bbport: ImageResource::needs_native
 static constexpr u32 PipelineKeyVersion = 5u; // bbport: Info layout (ImageResource::needs_native)
 } // namespace Serialization

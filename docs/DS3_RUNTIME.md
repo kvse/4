@@ -243,3 +243,9 @@ Quarter quality skips at most two levels and stops at 512 texels (a 1024 texture
   (`BbPageout::PagedAt`, a lazily committed table; the memory line counts what was left).
 - `onTrimMemory()` reaches the app's process, not the game's (run-bionic.sh starts it as a native process); the
   watcher already follows MemAvailable and PSI every second there.
+- (later) The armour still stayed behind and no fault-in was ever logged: a program's `uses_paged_buffers` came from
+  its first permutation, while copy mode pages by the sharp's size, which changes between dispatches of the skinning
+  shader. A program compiled first without an oversized buffer had no fault marking in its later paged permutations,
+  and the rasterizer never scheduled the fault scan. In copy mode every program with guest buffers is now compiled
+  as possibly paged, the fault scan is scheduled where a paged binding is bound, and ShaderBinaryVersion is 12 (the
+  shader cache is rebuilt). The fault-in line also logs its first call.

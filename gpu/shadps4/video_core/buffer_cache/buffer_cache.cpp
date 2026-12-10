@@ -5670,7 +5670,7 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
 namespace VideoCore {
 void BufferCache::OnPagedFault(VAddr start, VAddr end) {
     static std::atomic<u64> pages{0}, marked{0};
-    static auto last_log = std::chrono::steady_clock::now();
+    static auto last_log = std::chrono::steady_clock::time_point{}; // the first fault-in is logged at once
     pages.fetch_add((end - start) >> block_shift, std::memory_order_relaxed);
     for (const auto& [s0, e0] : paged_written) {
         const VAddr s1 = std::max(start, s0), e1 = std::min(end, e0);

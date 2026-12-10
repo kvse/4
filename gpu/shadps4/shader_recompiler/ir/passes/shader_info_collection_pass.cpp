@@ -212,6 +212,11 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
                 .buffer_type = BufferType::BdaPagetable,
             });
             if (profile.paged_faults) {
+                // ds3-native: copy mode pages by the sharp's size, which changes between dispatches of one program
+                // (DS3's skinning shader: 134-1375 MiB). The program's flag came from its first permutation: when
+                // that one had no oversized buffer, later paged permutations had no fault marking (and the logical
+                // memory model): nothing faulted in, the armour stayed behind. Any program with guest buffers may page.
+                info.uses_paged_buffers = true;
                 info.buffers.push_back({
                     .used_types = IR::Type::U32,
                     .buffer_type = BufferType::FaultBuffer,
