@@ -273,6 +273,12 @@ public:
     /// ds3-native: a page brought in by a fault (FaultManager): inside a range a paged binding writes, it holds the
     /// GPU's data from now on (marked GPU-modified, so draws read the GPU's copy, not the game's memory).
     void OnPagedFault(VAddr start, VAddr end);
+    /// ds3-native: before a fault's ObtainBuffer: counts first and repeated faults per block, and a block that is
+    /// already resident (a fault there means its page table entry is 0 although it has a copy) gets its entry again.
+    void PagedFaultPrepare(VAddr start, VAddr end);
+    LazyZeroArray<u8> paged_fault_seen;
+    u64 paged_fault_distinct = 0, paged_fault_repeat = 0, paged_fault_resident = 0, paged_fault_refilled = 0;
+    u64 paged_prefetched = 0, paged_prefetch_tick = 0;
     /// ds3-native: ranges written by paged bindings (merged; a handful in DS3: the skinning pools).
     std::vector<std::pair<VAddr, VAddr>> paged_written;
     /// BB_LAYER_GPU_WRITES: where GPU writes may land in VRAM copies: 0 nowhere (in place), 1 (the

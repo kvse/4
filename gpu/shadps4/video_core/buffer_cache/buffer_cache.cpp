@@ -5664,6 +5664,36 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
         if (!known) {
             paged_written.emplace_back(address, address + size);
         }
+        // ds3-native: a write to a block with no copy goes to the trash page (its fault brings the block in for the
+        // next use): that frame's output is lost, and a draw reads the game's stale bytes there (armour left behind
+        // its body). Blocks this range faulted in before and that lost their copy since are bound again now, before
+        // the dispatch runs, at most once per submission and 512 blocks (32 MiB) a time.
+        if (!paged_fault_seen.empty() && paged_prefetch_tick != scheduler.CurrentTick()) {
+            paged_prefetch_tick = scheduler.CurrentTick();
+            const u64 last = std::min<u64>(end, paged_fault_seen.size());
+            u64 budget = 512, run_start = 0, run_end = 0;
+            const auto flush = [&] {
+                if (run_end != run_start) {
+                    (void)ObtainBuffer(run_start << block_shift, static_cast<u32>((run_end - run_start) << block_shift),
+                                       false, false, CopyQueueActive());
+                    paged_prefetched += run_end - run_start;
+                }
+                run_start = run_end = 0;
+            };
+            for (u64 block = first; block < last && budget != 0; ++block) {
+                if (!paged_fault_seen[block] || resident_ranges.Contains(block)) {
+                    continue;
+                }
+                if (block != run_end || ((block >> blocks_per_arena_page_shift) !=
+                                         (run_start >> blocks_per_arena_page_shift))) {
+                    flush();
+                    run_start = block;
+                }
+                run_end = block + 1;
+                --budget;
+            }
+            flush();
+        }
         // Where it writes is unknown: the resident blocks of the range may hold GPU data from now on (copy mode's
         // tracking then downloads before the CPU reads, and keeps uploads from overwriting it). A block made resident
         // by a fault is uploaded first and written by the next use, which marks it here.
@@ -5698,6 +5728,62 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
 } // namespace VideoCore
 
 namespace VideoCore {
+void BufferCache::PagedFaultPrepare(VAddr start, VAddr end) {
+    if (paged_fault_seen.empty()) {
+        paged_fault_seen.assign(std::size_t{1} << 24, 0);
+    }
+    const u64 first = start >> block_shift, last = (end + block_size - 1) >> block_shift;
+    std::vector<std::pair<u64, u64>> runs; // resident blocks whose entry is filled again
+    for (u64 block = first; block < last; ++block) {
+        if (block < paged_fault_seen.size()) {
+            if (paged_fault_seen[block]) {
+                ++paged_fault_repeat;
+            } else {
+                paged_fault_seen[block] = 1;
+                ++paged_fault_distinct;
+            }
+        }
+        if (!resident_ranges.Contains(block) || in_place_blocks.Contains(block)) {
+            continue;
+        }
+        ++paged_fault_resident;
+        if (!runs.empty() && runs.back().second == block &&
+            (block >> blocks_per_arena_page_shift) == (runs.back().first >> blocks_per_arena_page_shift)) {
+            runs.back().second = block + 1;
+        } else {
+            runs.emplace_back(block, block + 1);
+        }
+    }
+    if (runs.empty()) {
+        return;
+    }
+    u64 total = 0;
+    for (const auto& [s, e] : runs) {
+        total += e - s;
+    }
+    const auto staging = staging_pool.Request(total * sizeof(vk::DeviceAddress), MemoryType::HostUncached);
+    auto* entries = reinterpret_cast<vk::DeviceAddress*>(staging.mapped);
+    u64 offset = staging.offset;
+    boost::container::small_vector<vk::BufferCopy, 8> copies;
+    for (const auto& [s, e] : runs) {
+        const Buffer* arena = GetArena(s, e - 1);
+        for (u64 block = s; block < e; ++block) {
+            *(entries++) = arena->BufferDeviceAddress() + ((block << block_shift) - arena->cpu_addr);
+        }
+        const u64 bytes = (e - s) * sizeof(vk::DeviceAddress);
+        copies.emplace_back(offset, s * sizeof(vk::DeviceAddress), bytes);
+        offset += bytes;
+    }
+    staging.Flush();
+    for (const auto& copy : copies) {
+        EnsureBdaTablePages(copy.dstOffset, copy.size);
+    }
+    runtime.CopyBuffer(staging.buffer, bda_pagetable_buffer.get(), copies);
+    paged_fault_refilled += total;
+}
+} // namespace VideoCore
+
+namespace VideoCore {
 void BufferCache::OnPagedFault(VAddr start, VAddr end) {
     static std::atomic<u64> pages{0}, marked{0};
     static auto last_log = std::chrono::steady_clock::time_point{}; // the first fault-in is logged at once
@@ -5713,8 +5799,16 @@ void BufferCache::OnPagedFault(VAddr start, VAddr end) {
     if (now - last_log >= std::chrono::seconds(5)) {
         last_log = now;
         std::printf("Guest memory: page faults brought in %llu blocks so far (%llu in paged write ranges, marked as GPU "
-                    "data); %zu paged write ranges\n",
-                    (unsigned long long)pages.load(), (unsigned long long)marked.load(), paged_written.size());
+                    "data); %zu paged write ranges; %llu different blocks, %llu faulted again, %llu already had a copy "
+                    "(%llu table entries filled again); %llu bound again before a write\n",
+                    (unsigned long long)pages.load(), (unsigned long long)marked.load(), paged_written.size(),
+                    (unsigned long long)paged_fault_distinct, (unsigned long long)paged_fault_repeat,
+                    (unsigned long long)paged_fault_resident, (unsigned long long)paged_fault_refilled,
+                    (unsigned long long)paged_prefetched);
+        for (const auto& [s0, e0] : paged_written) {
+            std::printf("Guest memory: paged write range %#llx-%#llx (%llu MiB)\n", (unsigned long long)s0,
+                        (unsigned long long)e0, (unsigned long long)((e0 - s0) >> 20));
+        }
     }
 }
 } // namespace VideoCore

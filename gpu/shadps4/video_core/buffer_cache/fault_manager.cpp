@@ -179,6 +179,7 @@ void FaultManager::ProcessFaultBuffer() {
             // bbport BB_VRAM_COPY_QUEUE: a copy returned by the FIFO is bound and uploaded again
             // here whatever the size (a small read took the stream buffer and left the page
             // table entry 0 for good); the block goes to the back of the queue.
+            buffer_cache.PagedFaultPrepare(start, end); // ds3-native
             (void)buffer_cache.ObtainBuffer(start, end - start, false, false,
                                             buffer_cache.CopyQueueActive());
             buffer_cache.OnPagedFault(start, end); // ds3-native

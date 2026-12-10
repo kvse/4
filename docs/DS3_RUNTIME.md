@@ -261,3 +261,17 @@ critical, an idle copy (2 s, not bound in the last two submissions) with GPU dat
   deferred operation (ObtainBuffer -> the FIFO drain -> DownloadMemory -> a scheduler wait), and the wait ran the
   deferred operations again under the running one (the queue's mutex is recursive). The copy-back is skipped while a
   deferred operation runs on the thread (`Scheduler::InPendingOperation`); a later drain does it.
+
+## Paged writes: blocks bound again before the write, and fault diagnostics
+
+With `BB_PAGED_OVERSIZE=1`, a write into a block that has no copy goes to the trash page, and the fault brings
+the block in for the next use. The armour stayed detached even with the faults handled: in a 3-minute run, faults
+brought in about 20,000 blocks (1.2 GB), but the arena did not grow. So the skinning blocks keep faulting again,
+and each time that frame's skinned vertices are lost.
+
+- Before a paged write binding is recorded, blocks of its range that faulted in before and have no copy now are
+  bound again (ObtainBuffer). This happens at most once per submission, and 512 blocks at a time.
+- Before a fault's ObtainBuffer, `PagedFaultPrepare` counts first and repeated faults per block. If the block
+  already has a copy (its page table entry was 0 anyway), the entry is written again.
+- The 5-second fault line now gives different blocks, blocks faulted again, faults on blocks that already had a
+  copy, entries filled again, and blocks bound again before a write. It also lists the paged write ranges.
