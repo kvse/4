@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "bbport_toggles.h"
+#include "bbport_gc_budget.h"
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
@@ -234,8 +235,14 @@ void StagingBufferPool::TrimRing(Ring& ring) {
 }
 
 void StagingBufferPool::TrimLarge(std::vector<LargeBuffer>& cache) {
-    std::erase_if(cache, [this](const LargeBuffer& entry) {
-        return !entry.held && frame - entry.last_used_frame >= LARGE_IDLE_FRAMES &&
+    // ds3-native: a dedicated buffer of 64 MiB or more goes after 60 idle frames (2 s at 30 fps) instead of 3000, and
+    // as soon as the GPU is done with it while memory is short (BbGcBudget::Short): two of ~400 MiB held 800 MiB through
+    // DS3's character creation on an 8 GB device, a minute and a half after one use each.
+    const bool short_memory = BbGcBudget::Short();
+    std::erase_if(cache, [this, short_memory](const LargeBuffer& entry) {
+        const bool big = entry.buffer->SizeBytes() >= 64_MB;
+        const u64 idle_frames = !big ? LARGE_IDLE_FRAMES : short_memory ? 0 : 60;
+        return !entry.held && frame - entry.last_used_frame >= idle_frames &&
                scheduler.IsFree(entry.tick);
     });
 }

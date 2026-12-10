@@ -135,3 +135,10 @@ the AOT library. Untested on the device as of this commit.
   own map textures for a pack and reported 9152 MB (`BB_LARGE_HEAPS=1` forces the larger heaps).
 - The `Memory:` line shows the real Vulkan image size, the textures' PS4 size, and the game-memory
   copies in GPU memory (arena).
+
+## Staging buffers (2026-12-09)
+
+The VMA buffers by kind at DS3's character creation: `StagingBufferPool:Dedicated 800 MiB (2)` of 1032 MiB (images 58 MB):
+two one-off upload buffers of ~400 MiB (UploadCopies stages a whole batch of game-memory copies at once), kept 3000
+frames after their last use. A dedicated staging buffer of 64 MiB or more now goes after 60 idle frames, and as soon as
+the GPU is done with it while memory is short.
