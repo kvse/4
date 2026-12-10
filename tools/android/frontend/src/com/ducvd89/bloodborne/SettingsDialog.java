@@ -118,10 +118,10 @@ final class SettingsDialog {
     }
     private static final String[] LOD_VALUES={"-2","0","1","2"};
     private static final String[] LOD_NAMES={"Highest","Game default","Lower","Lowest"};
-    /** texture_quality: big mipmapped textures leave out their top levels (half: one, quarter: two); auto (the default) is half on a
+    /** texture_quality: big mipmapped textures leave out their top levels (half: one, quarter: two, eighth: three, down to 256 texels); auto (the default) is half on a
      *  phone with 12 GB of RAM or less. run-bionic.sh turns it into BB_TEXTURE_QUALITY; it applies at the next start. */
-    private static final String[] TEXTURE_VALUES={"auto","full","half","quarter"};
-    private static final String[] TEXTURE_NAMES={"Auto (half up to 12 GB of RAM)","Full","Half","Quarter"};
+    private static final String[] TEXTURE_VALUES={"auto","full","half","quarter","eighth"};
+    private static final String[] TEXTURE_NAMES={"Auto (half up to 12 GB of RAM)","Full","Half","Quarter","Eighth (8 GB devices)"};
 
     private final Activity activity;
     private final File file;

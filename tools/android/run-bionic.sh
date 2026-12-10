@@ -330,7 +330,7 @@ if [ "$(setting vsync)" = 1 ]; then export BB_VSYNC=1; else export BB_VSYNC=0; f
 # in bionic-local.sh overrides.
 if [ -z "${BB_TEXTURE_QUALITY:-}" ]; then
     case $(setting texture_quality) in
-        full|half|quarter) BB_TEXTURE_QUALITY=$(setting texture_quality) ;;
+        full|half|quarter|eighth) BB_TEXTURE_QUALITY=$(setting texture_quality) ;;
         *)
             mem_kb=$(sed -n 's/^MemTotal:[^0-9]*\([0-9]*\).*/\1/p' /proc/meminfo 2>/dev/null | head -n 1)
             # 12 GB phones report ~11.2 GiB, 16 GB ones ~15 GiB.

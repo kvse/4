@@ -224,3 +224,10 @@ game's next access decompresses them. Write tracking is mprotect-based on Androi
 - (later) Only 146 MB went to zram in a run whose load added ~700 MB of Vulkan memory in seconds: texture snapshots
   (`ObtainSnapshot`, the copy threads' `RunGuestCopy`, BB_PREUPLOAD=0 on Android) never passed the hook, and upload
   ranges under 64 KiB were skipped. `RunGuestCopy` pages out too, from 16 KiB.
+
+## Texture quality "eighth" (2026-12-10)
+
+With 395 MB of uploads' game copies in zram, the next run stayed in game longer and was stopped with 794 MB available
+(memory stalls): what remains is mostly unswappable GPU memory (textures 369 MB in 840, game-memory copies 784 MB).
+Quarter quality skips at most two levels and stops at 512 texels (a 1024 texture loses one, a 512 one none). `eighth`
+(settings: "Eighth (8 GB devices)", `BB_TEXTURE_QUALITY=eighth`) skips up to three, down to 256 texels.

@@ -657,6 +657,8 @@ static u32 WantedSkipLevels() {
             skip = 1;
         } else if (quality == "quarter") {
             skip = 2;
+        } else if (quality == "eighth") {
+            skip = 3; // ds3-native: and down to 256 texels (SkipLevelsFor), for 8 GB devices
         } else if (quality != "full") {
 #ifdef __ANDROID__
             struct sysinfo si {};
@@ -665,8 +667,8 @@ static u32 WantedSkipLevels() {
             }
 #endif
         }
-        std::printf("Texture quality: %s (%s; BB_TEXTURE_QUALITY=full|half|quarter|auto)\n",
-                    skip == 2 ? "quarter" : skip == 1 ? "half" : "full",
+        std::printf("Texture quality: %s (%s; BB_TEXTURE_QUALITY=full|half|quarter|eighth|auto)\n",
+                    skip == 3 ? "eighth" : skip == 2 ? "quarter" : skip == 1 ? "half" : "full",
                     quality.empty() || quality == "auto" ? "auto" : "set");
         return skip;
     }();
@@ -686,8 +688,10 @@ u32 TextureCache::SkipLevelsFor(const ImageDesc& desc) {
         return 0;
     }
     u32 skip = 0;
+    // Eighth (3) goes down to 256 texels: a 512 texture loses one level, a 2048 one three (the others stop at 512).
+    const u32 floor = wanted >= 3 ? 256 : 512;
     while (skip < wanted && info.resources.levels - skip >= 3 &&
-           std::min(info.size.width, info.size.height) >> skip >= 512) {
+           std::min(info.size.width, info.size.height) >> skip >= floor) {
         ++skip;
     }
     if (skip != 0 && buffer_cache.IsRegionGpuModified(info.guest_address, info.guest_size)) {
