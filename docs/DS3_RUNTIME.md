@@ -149,3 +149,12 @@ Loading a save (and character creation, once the staging buffers no longer fille
 `vk_scheduler.h:871 ReserveRecordData: Assertion Failed`: a copy's region list goes into the 128 KiB recording
 chunk with its command, and an upload of game-memory copies had more than ~5400 regions. Buffer copies,
 buffer-to-image and image-to-buffer copies are now recorded as several commands of at most 96 KiB of regions.
+
+## Staging rings; big uploads (2026-12-09)
+
+- Each staging ring kept 512 MiB of blocks forever (`BB_STAGING_KEEP_MB`) and idle ones beyond for 3000 frames: on
+  devices under 10 GB the keep is 64 MiB, and idle blocks go after 60 frames while memory is short.
+- Character creation still staged two uploads of ~400 MiB at once (800 MiB of dedicated staging, the texel arena going
+  from 64 to 876 MiB). Bounding it needs the GPU to finish part of an upload before the rest is staged, which cannot
+  wait in the middle of a draw's bindings. `Big upload:` lines (uploads of 32 MiB or more: size, ranges, the binding's
+  address, size, class, read/written) say which bindings they are.

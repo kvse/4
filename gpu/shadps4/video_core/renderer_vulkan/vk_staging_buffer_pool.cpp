@@ -218,7 +218,9 @@ void StagingBufferPool::TrimRing(Ring& ring) {
     auto& blocks = ring.blocks;
     for (size_t i = blocks.size(); i-- > 0;) {
         const Block& block = blocks[i];
-        if (blocks.size() <= keep_blocks || frame - block.last_used_frame < RING_IDLE_FRAMES ||
+        // ds3-native: idle ring blocks go after 60 frames while memory is short (RING_IDLE_FRAMES otherwise).
+        const u64 ring_idle = BbGcBudget::Short() ? 60 : RING_IDLE_FRAMES;
+        if (blocks.size() <= keep_blocks || frame - block.last_used_frame < ring_idle ||
             !scheduler.IsFree(block.buffer->LastTick())) {
             continue;
         }

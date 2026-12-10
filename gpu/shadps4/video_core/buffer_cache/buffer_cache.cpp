@@ -4986,6 +4986,17 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
                 copies.assign(staged.begin(), staged.end());
                 total_size_bytes = staged_bytes;
             }
+            // ds3-native: uploads this large staged ~400 MiB at once twice during DS3's character creation (800 MiB of
+            // staging on an 8 GB device): which bindings they are, for the next step (rate-limited, 40 lines at most).
+            if (total_size_bytes >= 32_MB) {
+                static std::atomic<int> big_logged{0};
+                if (big_logged.fetch_add(1, std::memory_order_relaxed) < 40) {
+                    std::printf("Big upload: %zu MiB in %zu ranges, binding at %#llx of %u MiB (class %s, %s%s)\n",
+                                total_size_bytes >> 20, copies.size(), (unsigned long long)device_addr, size >> 20,
+                                BbUma::ClassName(BbUma::Current()), is_written ? "written" : "read",
+                                is_texel_buffer ? ", texel" : "");
+                }
+            }
             src_buffer = UploadCopies(arena, copies, total_size_bytes);
         });
 
