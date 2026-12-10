@@ -214,6 +214,25 @@ void StagingBufferPool::TickFrame() {
     PublishStats();
 }
 
+u64 StagingBufferPool::InFlightBytes() const {
+    u64 bytes = 0;
+    for (const Ring& ring : rings) {
+        for (const Block& block : ring.blocks) {
+            if (!scheduler.IsFree(block.buffer->LastTick())) {
+                bytes += block.buffer->SizeBytes();
+            }
+        }
+    }
+    for (const auto& cache : large_caches) {
+        for (const LargeBuffer& entry : cache) {
+            if (entry.held || !scheduler.IsFree(entry.tick)) {
+                bytes += entry.buffer->SizeBytes();
+            }
+        }
+    }
+    return bytes;
+}
+
 void StagingBufferPool::TrimRing(Ring& ring) {
     auto& blocks = ring.blocks;
     for (size_t i = blocks.size(); i-- > 0;) {

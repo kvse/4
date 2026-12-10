@@ -185,3 +185,8 @@ available (212 MiB of the arena free slots in half-used chunks, 187 MiB of VRAM 
 - VRAM copies: the cap is 0 while memory is critical (every copy idle for 2 s goes);
 - the watcher's thresholds are settable (`BB_MEM_CRITICAL_MB`, `BB_MEM_TIGHT_MB`: 512 / 1024), 800 / 1400 on devices
   under 10 GB, checked every second while tight.
+- Uploads outran the GPU while the first area streamed in (staging ring 432 MiB in 27 blocks plus 144 MiB of
+  dedicated buffers; 279 MB available). While memory is short and more than `BB_STAGING_THROTTLE_MB` (192 on devices
+  under 10 GB, 0: off) of staging is still in flight, a draw or dispatch first lets the GPU finish
+  (`Rasterizer::Finish`, as a guest wait does), so the ring's blocks are reused instead of growing. Logged every 64th
+  time (`Memory: uploads waited for the GPU`).

@@ -18,6 +18,7 @@
 #include "bbport_free_check.h"
 #include "bbport_guest_memory.h"
 #include "bbport_uma.h"
+#include "bbport_gc_budget.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "common/hash.h"
 #include "common/debug.h"
@@ -1644,9 +1645,34 @@ bool Rasterizer::FilterDrawPasses() const {
     return !(mode == Mode::Disable && (depth_copy || stencil_copy));
 }
 
+// ds3-native: uploads outran the GPU while DS3's first area streamed in (the staging ring at 27 blocks, 432 MiB, plus
+// 144 MiB of dedicated buffers) and Android stopped the game. While memory is short and more than BB_STAGING_THROTTLE_MB
+// (0: off; run-bionic.sh sets 192 on devices under 10 GB) of staging waits for the GPU, a draw or dispatch first lets the
+// GPU finish (Rasterizer::Finish, as a guest wait does): the ring's blocks are free again and reused instead of growing.
+void Rasterizer::ThrottleUploads() {
+    static const u64 limit = [] {
+        const char* env = std::getenv("BB_STAGING_THROTTLE_MB");
+        return (env && *env ? std::strtoull(env, nullptr, 10) : 0) << 20;
+    }();
+    if (limit == 0 || !BbGcBudget::Short()) {
+        return;
+    }
+    if (runtime.GetStagingPool().InFlightBytes() <= limit) {
+        return;
+    }
+    static std::atomic<u64> throttles{0};
+    if (throttles.fetch_add(1, std::memory_order_relaxed) % 64 == 0) {
+        std::printf("Memory: uploads waited for the GPU (%llu times; staging over %llu MiB while memory is short)\n",
+                    (unsigned long long)throttles.load(std::memory_order_relaxed),
+                    (unsigned long long)(limit >> 20));
+    }
+    Finish();
+}
+
 void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* prepared) {
     RENDERER_TRACE;
     BbStats::draws.fetch_add(1, std::memory_order_relaxed);
+    ThrottleUploads();
 
     // bbport: with the draw pipeline this thread only selects the pipeline and hands the draw
     // to the recording thread (DrawRecord there); draws FilterDraw handles itself run here.
@@ -2090,6 +2116,7 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
 void Rasterizer::DispatchDirect() {
     RENDERER_TRACE;
     BbStats::dispatches.fetch_add(1, std::memory_order_relaxed);
+    ThrottleUploads();
     // bbport: like draws, handed to the draw recording thread after the pipeline selection.
     const bool pipelined = UseDrawPipe() && !BbToggle::Disabled(BbToggle::PipelinedDispatch);
     if (!pipelined) {

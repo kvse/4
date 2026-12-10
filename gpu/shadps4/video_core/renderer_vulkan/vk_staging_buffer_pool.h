@@ -49,6 +49,9 @@ public:
     /// Releases idle memory.
     void TickFrame();
 
+    /// ds3-native: bytes of ring blocks and dedicated buffers the GPU has not finished with.
+    [[nodiscard]] u64 InFlightBytes() const;
+
 private:
     struct Block {
         std::unique_ptr<VideoCore::StreamBuffer> buffer;

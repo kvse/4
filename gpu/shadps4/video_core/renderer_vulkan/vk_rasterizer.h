@@ -274,6 +274,8 @@ public:
 
     u64 Flush();
     void Finish();
+    /// ds3-native: lets the GPU finish before a draw while staging piles up and memory is short.
+    void ThrottleUploads();
     void OnSubmit();
 
     PipelineCache& GetPipelineCache() {

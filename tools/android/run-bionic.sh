@@ -297,6 +297,9 @@ if [ "$small_ram" = 1 ]; then
     export BB_STAGING_KEEP_MB=${BB_STAGING_KEEP_MB:-64}
     # ds3-native: Android stopped DS3 with 260-450 MB available: start shedding earlier there.
     export BB_MEM_CRITICAL_MB=${BB_MEM_CRITICAL_MB:-800} BB_MEM_TIGHT_MB=${BB_MEM_TIGHT_MB:-1400}
+    # ds3-native: a draw lets the GPU finish when over 192 MB of staging waits for it while memory is short (the ring
+    # reached 432 MB while DS3's first area streamed in).
+    export BB_STAGING_THROTTLE_MB=${BB_STAGING_THROTTLE_MB:-192}
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-8}
 else
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
