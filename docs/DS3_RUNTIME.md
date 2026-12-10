@@ -171,3 +171,7 @@ written by the shader, and copy mode staged each whole (896 MiB of staging at ch
   (robust access: zeros past it, writes dropped) and logged (`Storage binding over the device's range:`). Reaching
   the rest needs paged access through copy mode's BDA page table, which the paged path (layer memory) does not
   support yet.
+- (later) The capped descriptor reaches 128 MiB, but the buffer cache still made the whole binding resident and
+  uploaded it: one compute shader (1550f894) binds written texel buffers of 134-1375 MiB, and the game-memory copies
+  reached 1.2-1.4 GB. The range given to the buffer cache (sync, residency, write tracking, image invalidation) is
+  now capped like the descriptor (the device range less 4 KiB for the alignment).

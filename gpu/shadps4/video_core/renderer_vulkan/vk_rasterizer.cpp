@@ -3416,11 +3416,19 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 }
                 needs_barrier = true;
             } else {
-                const u64 size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());
-                if (size != vsharp.GetSize()) {
+                const u64 mapped_size = memory->ClampRangeSize(vsharp.base_address, vsharp.GetSize());
+                if (mapped_size != vsharp.GetSize()) {
                     LOG_ERROR(Render, "Clamped size from {} to {} for stage {:#x}",
-                              vsharp.GetSize(), size, stage.pgm_hash);
+                              vsharp.GetSize(), mapped_size, stage.pgm_hash);
                 }
+                // ds3-native: the descriptor is capped at the device's storage range (below), so the GPU reaches no
+                // further: the buffer cache syncs, makes resident and tracks only that much. DS3's compute shader
+                // 1550f894 binds written texel buffers of 134-1375 MiB, each made resident and uploaded whole (game
+                // memory copies 1.2-1.4 GB, out of memory at character creation and loading a save).
+                const u64 storage_cap = instance.MaxStorageBufferRange() > 4096
+                                            ? instance.MaxStorageBufferRange() - 4096 : instance.MaxStorageBufferRange();
+                const u64 full_size = mapped_size;
+                const u64 size = !desc.is_uniform ? std::min<u64>(full_size, storage_cap) : full_size;
                 // bbport BB_UMA: every guest buffer is a storage buffer descriptor here; by use:
                 // formatted = texel, written = storage, the rest (read-only) = constant.
                 const BbUma::ClassScope buffer_class{
@@ -3451,7 +3459,7 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 // undefined (DS3 binds texel buffers of 672-886 MiB: invisible models and missing faces at character
                 // creation, then "device lost"). Capped: reads past the cap give zeros and writes there are dropped
                 // (robust access) instead of whatever the driver did. Logged once per binding address.
-                if (range > instance.MaxStorageBufferRange() && !desc.is_uniform) {
+                if ((range > instance.MaxStorageBufferRange() || full_size > size) && !desc.is_uniform) {
                     static std::mutex big_mutex;
                     static std::set<u64> big_logged;
                     std::scoped_lock lk{big_mutex};
@@ -3459,11 +3467,11 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                         std::printf("Storage binding over the device's range: shader %016llx buffer %#llx of %llu MiB "
                                     "(%s%s), capped at %llu MiB\n",
                                     (unsigned long long)stage.pgm_hash, (unsigned long long)vsharp.base_address,
-                                    (unsigned long long)(size >> 20), desc.is_written ? "written" : "read",
+                                    (unsigned long long)(full_size >> 20), desc.is_written ? "written" : "read",
                                     desc.is_formatted ? ", texel" : "",
                                     (unsigned long long)(instance.MaxStorageBufferRange() >> 20));
                     }
-                    range = instance.MaxStorageBufferRange();
+                    range = std::min<u64>(range, instance.MaxStorageBufferRange());
                 }
                 buffer_infos.emplace_back(buffer->Handle(), offset_aligned, range);
                 bound_buffers.emplace_back(buffer, offset, size, desc.is_written);
