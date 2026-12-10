@@ -58,6 +58,7 @@ extern "C" int runtime_memory_direct_phys(uintptr_t address, uint64_t* phys, uin
 /// bbport BB_UMA: whether the granule holding direct memory `phys` is shared with the GPU.
 extern "C" int runtime_memory_granule_shared(uint64_t phys);
 extern "C" int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size);
+extern "C" int64_t runtime_memory_phys_data_bytes(uint64_t phys, uint64_t size);
 /// The runtime's mapping table generation (odd while it changes).
 extern "C" const uint64_t* runtime_memory_generation(void);
 
@@ -3409,6 +3410,26 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
                 uma_failed_granules[first / granule] = now;
                 return std::nullopt;
             }
+        }
+        // ds3-native: a promotion commits the whole granule (its never-written holes too, as zeros, in memory that
+        // cannot be swapped), a copy only the blocks bound. Nearly out of memory: no promotion; short of it: only
+        // granules at least half written. 48 promoted at once during DS3's save load (up to 384 MB) ended it on an 8 GB
+        // device.
+        if (BbGcBudget::Critical() ||
+            (BbGcBudget::Short() && [&] {
+                const int64_t data = runtime_memory_phys_data_bytes(first, granule);
+                return data >= 0 && static_cast<u64>(data) * 2 < granule;
+            }())) {
+            static std::atomic<u64> skipped{0};
+            if (const u64 n = skipped.fetch_add(1, std::memory_order_relaxed); (n & (n + 1)) == 0) {
+                std::printf("UMA: %llu promotions put off while memory is short (granule mostly never written, or "
+                            "memory critical)\n",
+                            (unsigned long long)(n + 1));
+            }
+            counters.refused_backoff.fetch_add(1, std::memory_order_relaxed);
+            by_class(6);
+            uma_failed_granules[first / granule] = now;
+            return std::nullopt;
         }
         counters.promote_requests.fetch_add(1, std::memory_order_relaxed);
         if (!BbGuestMemory::UmaPromote(first, granule) ||

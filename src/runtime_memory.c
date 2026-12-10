@@ -1926,6 +1926,23 @@ int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size) {
     if (data<0) return errno==ENXIO; /* no data at or after phys */
     return (uint64_t)data>=phys+size;
 }
+/* ds3-native: the bytes of [phys, phys+size) the memfd holds data for (written at some point; holes read as zeros
+ * and take no RAM). A promotion fills the whole granule's dma-buf, holes included: 48 granules promoted during DS3's
+ * save load committed up to 384 MB of mostly empty memory at once on an 8 GB device. -1: not known. */
+int64_t runtime_memory_phys_data_bytes(uint64_t phys, uint64_t size) {
+    if (pool_fd<0 || !size || phys+size>POOL_SIZE) return -1;
+    uint64_t bytes=0;
+    for (uint64_t at=phys;at<phys+size;) {
+        const off_t data=lseek(pool_fd,(off_t)at,SEEK_DATA);
+        if (data<0) { if (errno==ENXIO) break; return -1; }
+        if ((uint64_t)data>=phys+size) break;
+        const off_t hole=lseek(pool_fd,data,SEEK_HOLE);
+        const uint64_t end=hole<0 || (uint64_t)hole>phys+size ? phys+size : (uint64_t)hole;
+        bytes+=end-(uint64_t)data;
+        at=end;
+    }
+    return (int64_t)bytes;
+}
 void runtime_memory_uma_stats(RuntimeUmaStats *out) {
     const uint64_t *from=(const uint64_t *)&uma;
     uint64_t *to=(uint64_t *)out;
@@ -2452,6 +2469,7 @@ int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t, uint64_t), void 
 int runtime_memory_promote(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 int runtime_memory_granule_shared(uint64_t phys) { (void)phys; return 0; }
 int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
+int64_t runtime_memory_phys_data_bytes(uint64_t phys, uint64_t size) { (void)phys; (void)size; return -1; }
 void runtime_memory_uma_stats(RuntimeUmaStats *out) { memset(out,0,sizeof(*out)); }
 int runtime_memory_promotion_fault(void *address) { (void)address; return 0; }
 int runtime_memory_compact_granule(uint64_t phys) { (void)phys; return 0; }

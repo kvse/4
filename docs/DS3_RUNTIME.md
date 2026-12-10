@@ -342,3 +342,14 @@ In-game, copies duplicating game memory by reason (first area, a few minutes of 
 260-280 MB (small bindings) + 60-85 MB (larger ones), written over a granule 145-257 MB, CPU-rewritten 22-120 MB,
 written within a granule 22 MB. Multi-granule shared memory would address about 350 MB of crossing copies, and
 with GPU writes into shared memory, up to another 250 MB.
+
+## No sparse promotions while memory is short
+
+A promotion copies the whole granule into its dma-buf. Holes the game never wrote are filled with zeros, so the
+whole 8 MB is committed in memory that cannot be swapped; a copy commits only the blocks bound. During DS3's save
+load the shared granules went from 16 to 64 in a few seconds (up to 384 MB), and Android stopped the game at 719 MB
+available. Two runs in a row ended this way.
+- Memory critical: no promotion.
+- Memory short: only granules whose memfd holds data for at least half of them (`runtime_memory_phys_data_bytes`,
+  SEEK_DATA/SEEK_HOLE).
+- A refused granule is asked again after 5 s (`uma_failed_granules`).
