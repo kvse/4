@@ -16,6 +16,7 @@
 // Changes are logged at most once every 5 s.
 #include "bbport_gc_budget.h"
 #include "bbport_uma.h"
+#include "bbport_pageout.h"
 #include "bbport_toggles.h"
 
 #include <pthread.h>
@@ -158,12 +159,12 @@ void LogCopies() {
     std::printf("Memory copies: arena by class (MB duplicating game memory + GPU-only):%s | bindings since last line: "
                 "%llu shared (%llu MB); not shared: %llu GPU-written, %llu over GPU data, %llu crossing a granule, "
                 "%llu outside one mapping, %llu CPU-rewritten, %llu over a GPU image, %llu class off | never-written memory "
-                "zero-filled on the GPU: %llu MB in all\n",
+                "zero-filled on the GPU: %llu MB in all; game copies of uploads sent to zram: %llu MB\n",
                 arena, (unsigned long long)(now.bound - last.bound), mb(now.bound_bytes - last.bound_bytes),
                 (unsigned long long)(now.written - last.written), (unsigned long long)(now.gpu_data - last.gpu_data),
                 (unsigned long long)(now.cross - last.cross), (unsigned long long)(now.mapping - last.mapping),
                 (unsigned long long)(now.dynamic - last.dynamic), (unsigned long long)(now.image - last.image),
-                (unsigned long long)(now.cls - last.cls), mb(load(BbStats::zero_fill_bytes)));
+                (unsigned long long)(now.cls - last.cls), mb(load(BbStats::zero_fill_bytes)), mb(BbPageout::bytes.load(std::memory_order_relaxed)));
     std::fflush(stdout);
     last = now;
 }

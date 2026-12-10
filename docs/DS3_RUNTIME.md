@@ -212,3 +212,12 @@ range go through copy mode's BDA page table, as layer memory's paged buffers do:
   std::vector filled with zeros at start: 64 MiB of RAM. It is a `LazyZeroArray` now (anonymous memory, pages commit
   when written). The save-load run with paged access ended with 814 MB available and Vulkan at 1.2 GB (2.1 GB the
   run before), killed without a fault line during the load.
+
+## The game's copy of uploaded data to zram (2026-12-10)
+
+Textures already stay compressed (the Adreno samples the PS4's BC formats). What exists twice is uploaded data: the
+game's copy in its memory and the GPU's (~400 MB of vertex and texel duplicates, plus texture sources), while zram was
+9 % used when Android stopped the game. After an upload (`UploadCopies`, the copy threads and the direct path), while
+memory is short, the whole pages of the source go to zram (`MADV_PAGEOUT`, `bbport_pageout.h`, 64 KiB and up); the
+game's next access decompresses them. Write tracking is mprotect-based on Android (`BB_UFFD=0`), which swapping keeps.
+`BB_PAGEOUT=0`: off. The memory line counts it ("game copies of uploads sent to zram").

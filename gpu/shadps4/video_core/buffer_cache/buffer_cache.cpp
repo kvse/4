@@ -12,6 +12,7 @@
 #include "bbport_copy.h"
 #include "bbport_toggles.h"
 #include "bbport_gc_budget.h"
+#include "bbport_pageout.h"
 #include "bbport_sections.h"
 #include "bbport_free_check.h"
 #include "bbport_guest_memory.h"
@@ -5130,6 +5131,10 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
                     memory->CopySparseMemory(copy.source, copy.destination, copy.size);
                 }
                 staging.Flush();
+                // ds3-native: the GPU has its copy now; the game's goes to zram while memory is short.
+                for (const auto& copy : *group) {
+                    BbPageout::AfterUpload(copy.source, copy.size);
+                }
             });
             for (const auto& copy : *group) {
                 scheduler.NoteHostCopySource(copy.source, copy.size);
@@ -5163,6 +5168,7 @@ const Buffer* BufferCache::UploadCopies(const Buffer* arena, std::span<vk::Buffe
         }
     }
     for (auto& copy : copies) {
+        BbPageout::AfterUpload(copy.dstOffset, copy.size); // ds3-native: as on the copy threads above
         copy.srcOffset += staging.offset;
         copy.dstOffset -= arena->cpu_addr;
     }
