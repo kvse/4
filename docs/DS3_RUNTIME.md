@@ -190,3 +190,7 @@ available (212 MiB of the arena free slots in half-used chunks, 187 MiB of VRAM 
   under 10 GB, 0: off) of staging is still in flight, a draw or dispatch first lets the GPU finish
   (`Rasterizer::Finish`, as a guest wait does), so the ring's blocks are reused instead of growing. Logged every 64th
   time (`Memory: uploads waited for the GPU`).
+- (later) The throttle fired once and the ring still reached 26-27 blocks: uploads within one draw's setup pass no
+  check, and the ring was trimmed only per frame (few while an area loads). It now looks at all the pool holds
+  (`TotalBytes`), at most every 100 ms, and after the GPU finishes frees the ring blocks beyond the kept ones and the
+  dedicated buffers at once (`TrimNow`).

@@ -51,6 +51,11 @@ public:
 
     /// ds3-native: bytes of ring blocks and dedicated buffers the GPU has not finished with.
     [[nodiscard]] u64 InFlightBytes() const;
+    /// ds3-native: bytes of all ring blocks and dedicated buffers.
+    [[nodiscard]] u64 TotalBytes() const;
+    /// ds3-native: frees now the ring blocks beyond the kept ones and the dedicated buffers the GPU is done with (no
+    /// idle frames: an area loading presents few frames).
+    void TrimNow();
 
 private:
     struct Block {

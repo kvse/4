@@ -233,6 +233,42 @@ u64 StagingBufferPool::InFlightBytes() const {
     return bytes;
 }
 
+u64 StagingBufferPool::TotalBytes() const {
+    u64 bytes = 0;
+    for (const Ring& ring : rings) {
+        for (const Block& block : ring.blocks) {
+            bytes += block.buffer->SizeBytes();
+        }
+    }
+    for (const auto& cache : large_caches) {
+        for (const LargeBuffer& entry : cache) {
+            bytes += entry.buffer->SizeBytes();
+        }
+    }
+    return bytes;
+}
+
+void StagingBufferPool::TrimNow() {
+    for (Ring& ring : rings) {
+        auto& blocks = ring.blocks;
+        for (size_t i = blocks.size(); i-- > 0;) {
+            if (blocks.size() <= keep_blocks || i == ring.current || !scheduler.IsFree(blocks[i].buffer->LastTick())) {
+                continue;
+            }
+            blocks.erase(blocks.begin() + i);
+            if (i < ring.current) {
+                --ring.current;
+            }
+        }
+        if (ring.current >= blocks.size()) {
+            ring.current = 0;
+        }
+    }
+    for (auto& cache : large_caches) {
+        std::erase_if(cache, [this](const LargeBuffer& entry) { return !entry.held && scheduler.IsFree(entry.tick); });
+    }
+}
+
 void StagingBufferPool::TrimRing(Ring& ring) {
     auto& blocks = ring.blocks;
     for (size_t i = blocks.size(); i-- > 0;) {

@@ -1647,8 +1647,8 @@ bool Rasterizer::FilterDrawPasses() const {
 
 // ds3-native: uploads outran the GPU while DS3's first area streamed in (the staging ring at 27 blocks, 432 MiB, plus
 // 144 MiB of dedicated buffers) and Android stopped the game. While memory is short and more than BB_STAGING_THROTTLE_MB
-// (0: off; run-bionic.sh sets 192 on devices under 10 GB) of staging waits for the GPU, a draw or dispatch first lets the
-// GPU finish (Rasterizer::Finish, as a guest wait does): the ring's blocks are free again and reused instead of growing.
+// (0: off; run-bionic.sh sets 192 on devices under 10 GB) of staging is held, a draw or dispatch first lets the GPU
+// finish (Rasterizer::Finish, as a guest wait does) and the blocks it is done with are freed at once.
 void Rasterizer::ThrottleUploads() {
     static const u64 limit = [] {
         const char* env = std::getenv("BB_STAGING_THROTTLE_MB");
@@ -1657,9 +1657,17 @@ void Rasterizer::ThrottleUploads() {
     if (limit == 0 || !BbGcBudget::Short()) {
         return;
     }
-    if (runtime.GetStagingPool().InFlightBytes() <= limit) {
+    // All the pool holds (an area loading presents few frames, and only frames trimmed it), at most every 100 ms.
+    auto& pool = runtime.GetStagingPool();
+    if (pool.TotalBytes() <= limit) {
         return;
     }
+    static auto last = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::milliseconds(100)) {
+        return;
+    }
+    last = now;
     static std::atomic<u64> throttles{0};
     if (throttles.fetch_add(1, std::memory_order_relaxed) % 64 == 0) {
         std::printf("Memory: uploads waited for the GPU (%llu times; staging over %llu MiB while memory is short)\n",
@@ -1667,6 +1675,7 @@ void Rasterizer::ThrottleUploads() {
                     (unsigned long long)(limit >> 20));
     }
     Finish();
+    pool.TrimNow();
 }
 
 void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* prepared) {
