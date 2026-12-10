@@ -286,3 +286,17 @@ faults. Every paged write went to the trash page, so the skinned armour was neve
 
 The table is now bound as its first `min(size, maxStorageBufferRange)` bytes. 128 MiB of entries covers guest
 addresses up to 256 GiB, and DS3's pools are at about 70 GiB.
+
+## Paged writes mark only the blocks they reached
+
+`CopyPagedRecord` used to mark every resident block of a written paged binding's range as GPU data on each
+bind. DS3's merged range is 939 MiB of its vertex pool. In the first run with working paging, this happened:
+
+- 600+ MiB of idle copies could not be returned while memory was critical; they were tagged as GPU data, so only
+  copy-back could free them, at 32 MiB a second.
+- About 20,000 vertex bindings per memory line were refused unified memory as "over GPU data". They took copies
+  instead, holding 300 MiB of the world's vertices twice.
+
+Now only blocks that a paged access faulted in are marked; there are a few dozen. They are kept in a sorted list
+(`paged_seen_list`), which the bind-before-write prefetch also walks. A block made resident another way and
+written without a fault stays unmarked; skinning writes it again every frame before the draw reads it.

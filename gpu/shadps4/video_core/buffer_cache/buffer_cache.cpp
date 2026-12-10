@@ -5680,8 +5680,12 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
                 }
                 run_start = run_end = 0;
             };
-            for (u64 block = first; block < last && budget != 0; ++block) {
-                if (!paged_fault_seen[block] || resident_ranges.Contains(block)) {
+            (void)last;
+            for (const u64 block : paged_seen_list) { // sorted
+                if (budget == 0 || block >= end) {
+                    break;
+                }
+                if (block < first || resident_ranges.Contains(block)) {
                     continue;
                 }
                 if (block != run_end || ((block >> blocks_per_arena_page_shift) !=
@@ -5694,15 +5698,17 @@ std::pair<const Buffer*, u64> BufferCache::CopyPagedRecord(VAddr address, u64 si
             }
             flush();
         }
-        // Where it writes is unknown: the resident blocks of the range may hold GPU data from now on (copy mode's
-        // tracking then downloads before the CPU reads, and keeps uploads from overwriting it). A block made resident
-        // by a fault is uploaded first and written by the next use, which marks it here.
-        resident_ranges.ForEachInRange(first, end, [&](const Backing& backing) {
-            const u64 s = std::max(first, backing.start), e = std::min(end, backing.end);
-            if (s < e) {
-                gpu_modified_ranges.Add(s << block_shift, (e - s) << block_shift);
+        // ds3-native: which blocks it writes is not known, but every block a paged access reached faulted once
+        // (paged_fault_seen, a handful: 53 blocks in DS3's skinning). Only those resident blocks are marked as GPU data
+        // here. All resident blocks of the range were marked before, and the merged range is 939 MiB of DS3's vertex
+        // pool: 600+ MiB of idle copies could not be returned, and 20,000 vertex bindings a line were refused unified
+        // memory as "over GPU data" (copies of the world's vertices, 300 MiB). A block made resident another way and
+        // written without a fault is not marked: skinning writes it again every frame before the draw reads it.
+        for (const u64 block : paged_seen_list) {
+            if (block >= first && block < end && resident_ranges.Contains(block)) {
+                gpu_modified_ranges.Add(block << block_shift, block_size);
             }
-        });
+        }
     }
     if (!layer_trash) {
         layer_trash = std::make_unique<Buffer>(instance, 0, 64_KB, MemoryType::DeviceLocal,
@@ -5741,6 +5747,7 @@ void BufferCache::PagedFaultPrepare(VAddr start, VAddr end) {
             } else {
                 paged_fault_seen[block] = 1;
                 ++paged_fault_distinct;
+                paged_seen_list.insert(std::upper_bound(paged_seen_list.begin(), paged_seen_list.end(), block), block);
             }
         }
         if (!resident_ranges.Contains(block) || in_place_blocks.Contains(block)) {
