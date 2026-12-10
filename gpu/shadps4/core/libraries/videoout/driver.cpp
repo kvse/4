@@ -407,6 +407,12 @@ static void PrintMemory() {
 /// bbport: where the memory goes, every ~10 s with BB_FRAME_STATS (phase 1 of the unified memory plan):
 /// Vulkan images, arena residency (VRAM/arena blocks), staging pool, direct memory chunks, and the
 /// kernel's own count for the process (/proc/self/smaps_rollup: one small file, no per-mapping walk).
+// ds3-native: the Vulkan buffers by kind for the memory watcher's lines (bbport_gc_budget.cpp, every 10 s): VMA held
+// 1.1-1.6 GB at DS3's character creation with 163 MB of images.
+extern "C" void bbport_print_vulkan_buffers() {
+    std::printf("Memory buffers (VMA, by kind): %s\n", VideoCore::DescribeBufferKinds().c_str());
+}
+
 static void PrintMemorySplit() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point last{};

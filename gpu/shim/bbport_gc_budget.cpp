@@ -132,6 +132,8 @@ void LogBreakdown(const Memory& m, double swap_used, bool tight, bool critical, 
 // ds3-native: where copy mode's copies come from and why unified memory did not share a binding, every breakdown:
 // the arena by the binding class that made each block resident (duplicating game memory in RAM), and the refusals
 // since the last line.
+extern "C" void bbport_print_vulkan_buffers() __attribute__((weak)); // the video output driver (absent in tests)
+
 void LogCopies() {
     using namespace BbUma;
     const auto mb = [](u64 v) { return (unsigned long long)(v >> 20); };
@@ -224,6 +226,7 @@ void Watch() {
         if (memlog && now - last_breakdown >= std::chrono::seconds(tight ? 4 : 10)) {
             LogBreakdown(m, swap_used, tight, critical, current);
             LogCopies();
+            if (bbport_print_vulkan_buffers) bbport_print_vulkan_buffers();
             last_breakdown = now;
         }
         if (current != logged && now - last_log >= std::chrono::seconds(5)) {
