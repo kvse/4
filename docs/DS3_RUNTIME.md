@@ -142,3 +142,10 @@ The VMA buffers by kind at DS3's character creation: `StagingBufferPool:Dedicate
 two one-off upload buffers of ~400 MiB (UploadCopies stages a whole batch of game-memory copies at once), kept 3000
 frames after their last use. A dedicated staging buffer of 64 MiB or more now goes after 60 idle frames, and as soon as
 the GPU is done with it while memory is short.
+
+## Long copy region lists (2026-12-09)
+
+Loading a save (and character creation, once the staging buffers no longer filled memory) stopped on
+`vk_scheduler.h:871 ReserveRecordData: Assertion Failed`: a copy's region list goes into the 128 KiB recording
+chunk with its command, and an upload of game-memory copies had more than ~5400 regions. Buffer copies,
+buffer-to-image and image-to-buffer copies are now recorded as several commands of at most 96 KiB of regions.

@@ -15,6 +15,21 @@
 
 #include <vulkan/vulkan_format_traits.hpp>
 
+namespace {
+// ds3-native: a region list goes into the recording chunk with its command (RecordData), and a chunk holds 128 KiB: a copy
+// of more than ~5400 buffer regions stopped DS3 on loading a save ("ReserveRecordData: Assertion Failed"). Long lists are
+// recorded as several commands of at most 96 KiB of regions each; copies of distinct regions in one command or in several
+// in a row are the same work.
+template <typename T, typename Make>
+void RecordInPieces(Vulkan::Scheduler& scheduler, std::span<const T> all, Make&& make) {
+    constexpr std::size_t Piece = std::max<std::size_t>(1, (96 * 1024) / sizeof(T));
+    for (std::size_t at = 0; at < all.size(); at += Piece) {
+        const auto piece = all.subspan(at, std::min(Piece, all.size() - at));
+        scheduler.Record(make(scheduler.RecordData(piece)));
+    }
+}
+} // namespace
+
 namespace Vulkan {
 
 static vk::ImageType ConvertImageType(AmdGpu::ImageType type) noexcept {
@@ -172,10 +187,12 @@ void Runtime::CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* 
         FlushBarriers();
     }
 
-    scheduler.Record([src_handle = src->Handle(), dst_handle = dst->Handle(),
-                      regions = scheduler.RecordData(copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
-    });
+    RecordInPieces(scheduler, std::span<const vk::BufferCopy>{copies},
+                   [src_handle = src->Handle(), dst_handle = dst->Handle()](auto regions) {
+                       return [src_handle, dst_handle, regions](vk::CommandBuffer cmdbuf) {
+                           cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+                       };
+                   });
 
     if (bounded) {
         AccessBuffer(src, src_min, src_max - src_min, vk::PipelineStageFlagBits2::eCopy,
@@ -220,9 +237,10 @@ void Runtime::CopyFromGuestChunk(vk::Buffer src, const VideoCore::Buffer* dst,
     if (needs_flush) {
         FlushBarriers();
     }
-    scheduler.Record([src, dst_handle = dst->Handle(),
-                      regions = scheduler.RecordData(copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBuffer(src, dst_handle, regions.size(), regions.data());
+    RecordInPieces(scheduler, copies, [src, dst_handle = dst->Handle()](auto regions) {
+        return [src, dst_handle, regions](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyBuffer(src, dst_handle, regions.size(), regions.data());
+        };
     });
     for (const auto& copy : copies) {
         AccessBuffer(dst, copy.dstOffset, copy.size, vk::PipelineStageFlagBits2::eCopy,
@@ -316,11 +334,13 @@ void Runtime::UploadImage(VideoCore::Image* dst, const VideoCore::Buffer* src,
         FlushBarriers();
     }
 
-    scheduler.Record([src_handle = src->Handle(), image = dst->GetImage(),
-                      regions = scheduler.RecordData(upload_copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
-                                 regions.size(), regions.data());
-    });
+    RecordInPieces(scheduler, std::span<const vk::BufferImageCopy>{upload_copies},
+                   [src_handle = src->Handle(), image = dst->GetImage()](auto regions) {
+                       return [src_handle, image, regions](vk::CommandBuffer cmdbuf) {
+                           cmdbuf.copyBufferToImage(src_handle, image, vk::ImageLayout::eTransferDstOptimal,
+                                                    regions.size(), regions.data());
+                       };
+                   });
 
     for (const auto& copy : upload_copies) {
         const auto copy_size = BufferImageCopySize(copy, dst->info.pixel_format);
@@ -348,10 +368,11 @@ void Runtime::DownloadImage(VideoCore::Image* src, const VideoCore::Buffer* dst,
         FlushBarriers();
     }
 
-    scheduler.Record([image = src->GetImage(), buffer = dst->Handle(),
-                      regions = scheduler.RecordData(download_copies)](vk::CommandBuffer cmdbuf) {
-        cmdbuf.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer,
-                                 regions.size(), regions.data());
+    RecordInPieces(scheduler, download_copies, [image = src->GetImage(), buffer = dst->Handle()](auto regions) {
+        return [image, buffer, regions](vk::CommandBuffer cmdbuf) {
+            cmdbuf.copyImageToBuffer(image, vk::ImageLayout::eTransferSrcOptimal, buffer,
+                                     regions.size(), regions.data());
+        };
     });
 
     for (const auto& copy : download_copies) {
