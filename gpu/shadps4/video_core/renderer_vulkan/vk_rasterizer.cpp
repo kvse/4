@@ -3,6 +3,8 @@
 
 #include <dlfcn.h>
 #include <map>
+#include <mutex>
+#include <set>
 #include <unordered_set>
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
@@ -3444,9 +3446,26 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 push_data.AddOffset(binding.buffer, adjust);
                 // bbport BB_LAYER_MEMORY: a huge binding may come back cut at the end of its
                 // guest chunk's buffer.
-                buffer_infos.emplace_back(
-                    buffer->Handle(), offset_aligned,
-                    std::min<u64>(size + adjust, buffer->SizeBytes() - offset_aligned));
+                u64 range = std::min<u64>(size + adjust, buffer->SizeBytes() - offset_aligned);
+                // ds3-native: a storage descriptor holds at most the device's range (128 MiB on Adreno); a larger one is
+                // undefined (DS3 binds texel buffers of 672-886 MiB: invisible models and missing faces at character
+                // creation, then "device lost"). Capped: reads past the cap give zeros and writes there are dropped
+                // (robust access) instead of whatever the driver did. Logged once per binding address.
+                if (range > instance.MaxStorageBufferRange() && !desc.is_uniform) {
+                    static std::mutex big_mutex;
+                    static std::set<u64> big_logged;
+                    std::scoped_lock lk{big_mutex};
+                    if (big_logged.size() < 64 && big_logged.insert(vsharp.base_address).second) {
+                        std::printf("Storage binding over the device's range: shader %016llx buffer %#llx of %llu MiB "
+                                    "(%s%s), capped at %llu MiB\n",
+                                    (unsigned long long)stage.pgm_hash, (unsigned long long)vsharp.base_address,
+                                    (unsigned long long)(size >> 20), desc.is_written ? "written" : "read",
+                                    desc.is_formatted ? ", texel" : "",
+                                    (unsigned long long)(instance.MaxStorageBufferRange() >> 20));
+                    }
+                    range = instance.MaxStorageBufferRange();
+                }
+                buffer_infos.emplace_back(buffer->Handle(), offset_aligned, range);
                 bound_buffers.emplace_back(buffer, offset, size, desc.is_written);
                 if (desc.is_written) {
                     // Raw storage-buffer writes can also make an aliased cached image stale.

@@ -58,6 +58,8 @@ int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t phys, uint64_t si
 int runtime_memory_promote(uint64_t phys, uint64_t size);
 /* 1 if the granule holding phys is SHARED (lock-free, any thread). */
 int runtime_memory_granule_shared(uint64_t phys);
+/* 1: [phys, phys+size) of direct memory was never written (zeros), and no granule of it is shared. */
+int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size);
 typedef struct {
     uint64_t granule_bytes, shared_granules, shared_bytes, promotions, promotion_failures,
              refused_exec, refused_busy, freeze_faults, io_waits, promote_ns_total, promote_ns_max;

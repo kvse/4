@@ -424,6 +424,11 @@ public:
         return vk12_features.uniformBufferStandardLayout;
     }
 
+    /// ds3-native: the largest storage buffer descriptor range (128 MiB on Adreno/Turnip).
+    vk::DeviceSize MaxStorageBufferRange() const {
+        return properties.limits.maxStorageBufferRange;
+    }
+
     vk::DeviceSize MaxUniformBufferRange() const {
         return properties.limits.maxUniformBufferRange;
     }

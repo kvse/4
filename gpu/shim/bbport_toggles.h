@@ -195,6 +195,8 @@ inline std::atomic<std::uint64_t> preupload_bytes{0};
 inline std::atomic<std::uint64_t> device_alloc_bytes{0}, device_free_bytes{0};
 /// ds3-native: the part of the above that VMA allocated (its 64 MiB blocks: images and ordinary buffers).
 inline std::atomic<std::uint64_t> vma_alloc_bytes{0}, vma_free_bytes{0};
+/// ds3-native: never-written direct memory filled with zeros on the GPU instead of uploaded (cumulative).
+inline std::atomic<std::uint64_t> zero_fill_bytes{0};
 /// Memory statistics: registered images (their guest size) and how many; the buffer cache's VRAM
 /// for guest blocks (allocated, never returned to the driver), and the part of it unused (its
 /// free list and the rest of the current 64 MiB block).

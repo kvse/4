@@ -56,6 +56,7 @@ extern "C" int runtime_memory_vma_info(uintptr_t address, int* prot, int* type, 
 extern "C" int runtime_memory_direct_phys(uintptr_t address, uint64_t* phys, uintptr_t* end);
 /// bbport BB_UMA: whether the granule holding direct memory `phys` is shared with the GPU.
 extern "C" int runtime_memory_granule_shared(uint64_t phys);
+extern "C" int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size);
 /// The runtime's mapping table generation (odd while it changes).
 extern "C" const uint64_t* runtime_memory_generation(void);
 
@@ -4919,6 +4920,7 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
         return image;
     }
     boost::container::small_vector<vk::BufferCopy, 4> copies;
+    boost::container::small_vector<std::pair<u64, u64>, 4> zero_fills; // ds3-native: arena offset, size
     size_t total_size_bytes{};
     const Buffer* src_buffer{};
     memory_tracker->ForEachUploadRange(
@@ -4997,8 +4999,59 @@ bool BufferCache::SynchronizeMemory(const Buffer* arena, VAddr device_addr, u32 
                                 is_texel_buffer ? ", texel" : "");
                 }
             }
+            // ds3-native: direct memory the game never wrote is zeros: filled on the GPU, not staged. DS3 binds texel
+            // buffers of 672-886 MiB over its 3 GiB graphics heap, and each was staged whole (896 MiB of staging at
+            // character creation on an 8 GB device). Pieces of 2 MiB (aligned), 4-byte aligned for vkCmdFillBuffer;
+            // only uploads of 4 MiB or more look (an lseek per piece). BB_ZERO_FILL=0: off.
+            static const bool zero_fill_on = [] {
+                const char* env = std::getenv("BB_ZERO_FILL");
+                return !(env && env[0] == '0');
+            }();
+            if (zero_fill_on && total_size_bytes >= 4_MB && !copies.empty()) {
+                boost::container::small_vector<vk::BufferCopy, 4> staged;
+                u64 staged_bytes = 0, filled = 0;
+                const auto stage = [&](VAddr from, u64 bytes) {
+                    if (!staged.empty() && staged.back().dstOffset + staged.back().size == from) {
+                        staged.back().size += bytes;
+                    } else {
+                        staged.push_back({staged_bytes, from, bytes});
+                    }
+                    staged_bytes += bytes;
+                };
+                for (const auto& copy : copies) {
+                    const VAddr end = copy.dstOffset + copy.size;
+                    for (VAddr at = copy.dstOffset; at < end;) {
+                        const VAddr next = std::min<VAddr>(end, Common::AlignDown(at, 2_MB) + 2_MB);
+                        const u64 bytes = next - at;
+                        u64 phys = 0;
+                        uintptr_t mapping_end = 0;
+                        if ((at & 3) == 0 && (bytes & 3) == 0 &&
+                            runtime_memory_direct_phys(at, &phys, &mapping_end) && next <= mapping_end &&
+                            runtime_memory_phys_unwritten(phys, bytes)) {
+                            const u64 offset = at - arena->cpu_addr;
+                            if (!zero_fills.empty() && zero_fills.back().first + zero_fills.back().second == offset) {
+                                zero_fills.back().second += bytes;
+                            } else {
+                                zero_fills.emplace_back(offset, bytes);
+                            }
+                            filled += bytes;
+                        } else {
+                            stage(at, bytes);
+                        }
+                        at = next;
+                    }
+                }
+                if (filled) {
+                    BbStats::zero_fill_bytes.fetch_add(filled, std::memory_order_relaxed);
+                    copies.assign(staged.begin(), staged.end());
+                    total_size_bytes = staged_bytes;
+                }
+            }
             src_buffer = UploadCopies(arena, copies, total_size_bytes);
         });
+    for (const auto& [offset, bytes] : zero_fills) {
+        runtime.FillBuffer(arena, offset, bytes, 0);
+    }
 
     if (src_buffer) {
         runtime.CopyBuffer(src_buffer, arena, copies);

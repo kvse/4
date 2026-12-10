@@ -1914,6 +1914,18 @@ int runtime_memory_granule_shared(uint64_t phys) {
     _Atomic(int) *fds=__atomic_load_n(&granule_fd,__ATOMIC_ACQUIRE);
     return fds && phys<POOL_SIZE && atomic_load_explicit(&fds[phys/granule_size],memory_order_acquire)>=0;
 }
+/* ds3-native: 1 when [phys, phys+size) of direct memory was never written: no data in the memfd there (a hole reads as
+ * zeros) and no granule of it shared with the GPU (a shared granule's bytes live in its dma-buf; the memfd has a hole).
+ * The buffer cache fills such ranges with zeros on the GPU instead of staging them: DS3 binds texel buffers of 672-886
+ * MiB over its 3 GiB graphics heap, and staged them whole (896 MiB of staging at character creation). */
+int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size) {
+    if (pool_fd<0 || !size || phys+size>POOL_SIZE) return 0;
+    if (granule_size) for (uint64_t g=phys/granule_size*granule_size;g<phys+size;g+=granule_size)
+        if (runtime_memory_granule_shared(g)) return 0;
+    const off_t data=lseek(pool_fd,(off_t)phys,SEEK_DATA);
+    if (data<0) return errno==ENXIO; /* no data at or after phys */
+    return (uint64_t)data>=phys+size;
+}
 void runtime_memory_uma_stats(RuntimeUmaStats *out) {
     const uint64_t *from=(const uint64_t *)&uma;
     uint64_t *to=(uint64_t *)out;
@@ -2439,6 +2451,7 @@ int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t, uint64_t), void 
 }
 int runtime_memory_promote(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 int runtime_memory_granule_shared(uint64_t phys) { (void)phys; return 0; }
+int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 void runtime_memory_uma_stats(RuntimeUmaStats *out) { memset(out,0,sizeof(*out)); }
 int runtime_memory_promotion_fault(void *address) { (void)address; return 0; }
 int runtime_memory_compact_granule(uint64_t phys) { (void)phys; return 0; }

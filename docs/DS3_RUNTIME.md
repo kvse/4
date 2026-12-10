@@ -158,3 +158,16 @@ buffer-to-image and image-to-buffer copies are now recorded as several commands 
   from 64 to 876 MiB). Bounding it needs the GPU to finish part of an upload before the rest is staged, which cannot
   wait in the middle of a draw's bindings. `Big upload:` lines (uploads of 32 MiB or more: size, ranges, the binding's
   address, size, class, read/written) say which bindings they are.
+
+## Huge texel bindings (2026-12-10)
+
+The `Big upload:` lines named them: DS3 binds texel buffers of 672, 736 and 886 MiB over its 3 GiB graphics heap,
+written by the shader, and copy mode staged each whole (896 MiB of staging at character creation).
+- Never-written direct memory (no data in the runtime's memfd, no shared granule: `runtime_memory_phys_unwritten`)
+  in uploads of 4 MiB or more is filled with zeros on the GPU instead of staged (2 MiB pieces; `BB_ZERO_FILL=0`: off).
+  The memory line counts it ("zero-filled on the GPU").
+- A storage descriptor larger than the device's range (128 MiB on Adreno) is undefined; DS3's showed as invisible
+  class previews, missing faces and a "device lost" on entering the game. Descriptors are capped at the range
+  (robust access: zeros past it, writes dropped) and logged (`Storage binding over the device's range:`). Reaching
+  the rest needs paged access through copy mode's BDA page table, which the paged path (layer memory) does not
+  support yet.
