@@ -300,3 +300,18 @@ bind. DS3's merged range is 939 MiB of its vertex pool. In the first run with wo
 Now only blocks that a paged access faulted in are marked; there are a few dozen. They are kept in a sorted list
 (`paged_seen_list`), which the bind-before-write prefetch also walks. A block made resident another way and
 written without a fault stays unmarked; skinning writes it again every frame before the draw reads it.
+
+## Memory: copies by reason, smaller VMA blocks, one device-local staging block
+
+- `Memory copies by why not shared`: arena blocks that duplicate game memory, grouped by why their binding was
+  refused unified memory. The groups are written (within one granule or over one), crossing a granule (a binding
+  no larger than one granule, or larger), over GPU data, CPU-rewritten, class off, and other. `BbUma::last_refusal`
+  is set per thread in UmaDirect and kept in bits 4-6 of `arena_class_table`. These numbers decide whether shared
+  memory needs multi-granule dma-bufs. A pair of granules cannot be sparse-bound on the Thor (it hard-reset the
+  phone), so a binding over two granules needs one dma-buf for both, and `runtime_memory.c` assumes one fd per
+  granule. GPU writes into shared memory depend on the same change, since DS3's written texel bindings are 60-125
+  MiB.
+- Devices under 10 GB: `BB_VMA_BLOCK_MB=32` (was 64). There was about 130 MB of slack in VMA blocks while
+  exploring.
+- The device-local staging ring (texture detiling scratch, "unnamed DeviceLocal" 16 MiB blocks) keeps one block
+  while memory is short, instead of `BB_STAGING_KEEP_MB`'s worth. It held 88-248 MiB.

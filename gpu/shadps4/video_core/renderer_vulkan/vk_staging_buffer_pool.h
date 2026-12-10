@@ -81,6 +81,7 @@ private:
                                      VideoCore::MemoryType type);
     StagingBufferRef RequestLarge(u64 size, VideoCore::MemoryType type, bool deferred);
 
+    u64 KeepBlocks(const Ring& ring) const;
     void TrimRing(Ring& ring);
     void TrimLarge(std::vector<LargeBuffer>& cache);
 

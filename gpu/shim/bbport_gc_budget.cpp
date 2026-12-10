@@ -19,6 +19,7 @@
 #include "bbport_pageout.h"
 #include "bbport_toggles.h"
 
+#include <string>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -166,6 +167,21 @@ void LogCopies() {
                 (unsigned long long)(now.dynamic - last.dynamic), (unsigned long long)(now.image - last.image),
                 (unsigned long long)(now.cls - last.cls), mb(load(BbStats::zero_fill_bytes)), mb(BbPageout::bytes.load(std::memory_order_relaxed)),
                 mb(BbPageout::hot_skipped.load(std::memory_order_relaxed)));
+    {
+        // ds3-native: the copies duplicating game memory, by why their binding was not shared.
+        static const char* const names[RefusalKinds] = {"other", "class off", "written within a granule",
+                                                        "written over a granule", "crossing a granule (small)",
+                                                        "crossing a granule (larger than one)", "over GPU data",
+                                                        "CPU-rewritten"};
+        std::string line;
+        for (std::size_t r = 0; r < RefusalKinds; ++r) {
+            const u64 bytes = load(arena_reason_bytes[r]);
+            if (bytes >= (1ull << 20)) {
+                line += (line.empty() ? " " : ", ") + std::string(names[r]) + " " + std::to_string(bytes >> 20);
+            }
+        }
+        std::printf("Memory copies by why not shared (MB duplicating game memory):%s\n", line.empty() ? " none" : line.c_str());
+    }
     std::fflush(stdout);
     last = now;
 }

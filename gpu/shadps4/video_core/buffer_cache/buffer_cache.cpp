@@ -3199,9 +3199,35 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
     const auto by_class = [&](std::size_t kind) {
         counters.refused_by[static_cast<std::size_t>(cls)][kind].fetch_add(1,
                                                                           std::memory_order_relaxed);
+        // ds3-native: the reason, for the arena blocks this binding makes resident (see BbUma::last_refusal).
+        const u64 granule_bytes = BbGuestMemory::UmaGranuleBytes();
+        switch (kind) {
+        case 1:
+            BbUma::last_refusal = size <= granule_bytes ? 4 : 5;
+            break;
+        case 2:
+            BbUma::last_refusal = 7;
+            break;
+        case 3:
+            BbUma::last_refusal = 6;
+            break;
+        case 5: {
+            u64 at = 0;
+            uintptr_t at_end = 0;
+            const bool fits = runtime_memory_direct_phys(device_addr, &at, &at_end) && device_addr + size <= at_end &&
+                              at + size <= Common::AlignDown(at, granule_bytes) + granule_bytes;
+            BbUma::last_refusal = fits ? 2 : 3;
+            break;
+        }
+        default:
+            BbUma::last_refusal = 0;
+            break;
+        }
     };
+    BbUma::last_refusal = 0;
     if (!BbUma::ClassAllowed(cls)) {
         counters.refused_class[static_cast<std::size_t>(cls)].fetch_add(1, std::memory_order_relaxed);
+        BbUma::last_refusal = 1;
         return std::nullopt;
     }
     // A GPU write into shared memory would have to be tracked against copy mode's copies of the
@@ -3487,8 +3513,12 @@ void BufferCache::NoteArenaResident(u64 block) {
             BbUma::counters.arena_mincore_failures.fetch_add(1, std::memory_order_relaxed);
         }
     }
-    arena_class_table[block].store(static_cast<u8>(0x80 | (touched ? 8 : 0) | cls),
+    const u8 reason = cls == static_cast<u8>(BbUma::Class::None) ? 0 : (BbUma::last_refusal & 7);
+    arena_class_table[block].store(static_cast<u8>(0x80 | (reason << 4) | (touched ? 8 : 0) | cls),
                                    std::memory_order_relaxed);
+    if (touched) {
+        BbUma::arena_reason_bytes[reason].fetch_add(u64{1} << block_shift, std::memory_order_relaxed);
+    }
     BbUma::counters.arena_bytes[cls][touched ? 1 : 0].fetch_add(u64{1} << block_shift,
                                                                 std::memory_order_relaxed);
 }
@@ -3503,6 +3533,9 @@ void BufferCache::NoteArenaReleased(u64 block) {
     }
     BbUma::counters.arena_bytes[entry & 7][(entry & 8) ? 1 : 0].fetch_sub(
         u64{1} << block_shift, std::memory_order_relaxed);
+    if (entry & 8) {
+        BbUma::arena_reason_bytes[(entry >> 4) & 7].fetch_sub(u64{1} << block_shift, std::memory_order_relaxed);
+    }
 }
 
 bool BufferCache::UmaAnyShared(VAddr addr, u64 size) {

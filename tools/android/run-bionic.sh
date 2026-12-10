@@ -305,6 +305,9 @@ if [ "$small_ram" = 1 ]; then
     # reached 432 MB while DS3's first area streamed in).
     export BB_STAGING_THROTTLE_MB=${BB_STAGING_THROTTLE_MB:-192}
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-8}
+    # ds3-native: Vulkan memory blocks of 32 MB instead of 64 (a block goes back to the driver only when empty: images
+    # freed here and there left ~130 MB of 64 MB blocks unused while exploring DS3's first area).
+    export BB_VMA_BLOCK_MB=${BB_VMA_BLOCK_MB:-32}
 else
     export BB_VRAM_IDLE_SECONDS=${BB_VRAM_IDLE_SECONDS:-20}
 fi

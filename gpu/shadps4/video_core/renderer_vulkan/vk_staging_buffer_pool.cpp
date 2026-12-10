@@ -248,11 +248,20 @@ u64 StagingBufferPool::TotalBytes() const {
     return bytes;
 }
 
+u64 StagingBufferPool::KeepBlocks(const Ring& ring) const {
+    // ds3-native: the device-local ring (texture detiling scratch) keeps one 16 MiB block while memory is short, not
+    // BB_STAGING_KEEP_MB's worth: it held 88-248 MiB of idle blocks after DS3's texture streaming bursts on an 8 GB device.
+    if (&ring == &rings[u32(MemoryType::DeviceLocal)] && BbGcBudget::Short()) {
+        return std::min<u64>(keep_blocks, 1);
+    }
+    return keep_blocks;
+}
+
 void StagingBufferPool::TrimNow() {
     for (Ring& ring : rings) {
         auto& blocks = ring.blocks;
         for (size_t i = blocks.size(); i-- > 0;) {
-            if (blocks.size() <= keep_blocks || i == ring.current || !scheduler.IsFree(blocks[i].buffer->LastTick())) {
+            if (blocks.size() <= KeepBlocks(ring) || i == ring.current || !scheduler.IsFree(blocks[i].buffer->LastTick())) {
                 continue;
             }
             blocks.erase(blocks.begin() + i);
@@ -275,7 +284,7 @@ void StagingBufferPool::TrimRing(Ring& ring) {
         const Block& block = blocks[i];
         // ds3-native: idle ring blocks go after 60 frames while memory is short (RING_IDLE_FRAMES otherwise).
         const u64 ring_idle = BbGcBudget::Short() ? 60 : RING_IDLE_FRAMES;
-        if (blocks.size() <= keep_blocks || frame - block.last_used_frame < ring_idle ||
+        if (blocks.size() <= KeepBlocks(ring) || frame - block.last_used_frame < ring_idle ||
             !scheduler.IsFree(block.buffer->LastTick())) {
             continue;
         }

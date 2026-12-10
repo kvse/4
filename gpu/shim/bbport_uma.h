@@ -108,6 +108,14 @@ struct Counters {
     std::atomic<std::uint64_t> verify_dropped{0};    ///< ring full
 };
 inline Counters counters;
+/// ds3-native: why the last binding on this thread was not shared (UmaDirect), kept with each arena block it makes
+/// resident (BufferCache::NoteArenaResident): 0 other (image, mapping, backoff, ...), 1 class off, 2 written within a
+/// granule, 3 written over a granule, 4 crossing a granule (binding no larger than one), 5 crossing (larger than one),
+/// 6 over GPU data, 7 CPU-rewritten.
+inline thread_local std::uint8_t last_refusal = 0;
+inline constexpr std::size_t RefusalKinds = 8;
+/// Arena bytes duplicating game memory, by that reason.
+inline std::array<std::atomic<std::uint64_t>, RefusalKinds> arena_reason_bytes{};
 
 /// Bumped whenever a verdict of BufferCache::UmaDirect may change without a change of the runtime's
 /// mapping table: a block became dynamic or forgot its marks, the GPU wrote (copy path) over an
