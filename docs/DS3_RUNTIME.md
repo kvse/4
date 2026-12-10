@@ -208,3 +208,7 @@ range go through copy mode's BDA page table, as layer memory's paged buffers do:
   bindings mark the range's resident blocks GPU-modified;
 - only the blocks a shader touches take memory (no whole-range residency or upload). The first write to a block
   that was not resident goes to the trash buffer: one frame late, once per block.
+- The per-block VRAM copy table (`copy_fifo_seq`, 2^24 u32 for a 40-bit address space and 64 KiB blocks) was a
+  std::vector filled with zeros at start: 64 MiB of RAM. It is a `LazyZeroArray` now (anonymous memory, pages commit
+  when written). The save-load run with paged access ended with 814 MB available and Vulkan at 1.2 GB (2.1 GB the
+  run before), killed without a fault line during the load.

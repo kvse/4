@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "bbport_lazy_array.h"
 #include "bbport_copy.h"
 
 #include <atomic>
@@ -805,7 +806,7 @@ private:
         u32 seq;
     };
     std::deque<CopyEntry> copy_fifo;
-    std::vector<u32> copy_fifo_seq; ///< per block: seq of its live entry, 0 none
+    LazyZeroArray<u32> copy_fifo_seq; ///< per block: seq of its live entry, 0 none (pages commit when written)
     u32 copy_fifo_next = 0;
     bool copy_fifo_draining = false;    ///< over the cap: returning down to the low-water mark
     bool copy_fifo_logged = false;
