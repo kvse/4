@@ -257,3 +257,7 @@ FIFO kept 160-320 MiB of idle copies because they held data only the GPU has (`C
 critical, an idle copy (2 s, not bound in the last two submissions) with GPU data is copied back into the game's memory
 (`DownloadMemory`, then the tracker's GPU marks when nothing is left), returned like the others, and its pages go to zram.
 32 MiB a second. The FIFO line counts what was copied back.
+- (later) SIGSEGV at address 0 in `Scheduler::PopPendingOperations`: the copy-back ran from inside the fault manager's
+  deferred operation (ObtainBuffer -> the FIFO drain -> DownloadMemory -> a scheduler wait), and the wait ran the
+  deferred operations again under the running one (the queue's mutex is recursive). The copy-back is skipped while a
+  deferred operation runs on the thread (`Scheduler::InPendingOperation`); a later drain does it.

@@ -2527,7 +2527,10 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
             // then returned like the others; the game's copy can go to zram. 160-320 MiB of such copies stayed while
             // an 8 GB device ran out (GPU-written texel buffers, the skinning pages faulted in). 32 MiB a second.
             const u64 copyback_budget = 32_MB >> block_shift;
-            if (!BbGcBudget::Critical() || copy_back_blocks_second >= copyback_budget) {
+            // Not from inside a deferred operation (the fault manager's ObtainBuffer): DownloadMemory may wait on
+            // the scheduler, which runs the deferred operations again under the running one.
+            if (!BbGcBudget::Critical() || copy_back_blocks_second >= copyback_budget ||
+                Vulkan::Scheduler::InPendingOperation()) {
                 second_chance.push_back(entry);
                 continue;
             }

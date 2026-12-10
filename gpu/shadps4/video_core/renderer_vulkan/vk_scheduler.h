@@ -1271,6 +1271,17 @@ private:
     };
     std::queue<PendingOp> pending_ops;
     std::recursive_mutex pending_ops_mutex;
+
+public:
+    /// ds3-native: true while this thread runs a deferred operation (PopPendingOperations). Waiting on the scheduler
+    /// there pops the queue again under the running callback (re-entry: a null callback, SIGSEGV at address 0, when
+    /// the VRAM copy FIFO copied GPU data back from inside the fault manager's operation).
+    static bool InPendingOperation() noexcept {
+        return pending_ops_depth > 0;
+    }
+    static inline thread_local int pending_ops_depth = 0;
+
+private:
     u32 pending_polls = 0; // bbport
     std::atomic<u32> num_pending_ops{0}; ///< bbport: pending_ops.size(), checked without the lock
     std::queue<PendingOp> priority_pending_ops;

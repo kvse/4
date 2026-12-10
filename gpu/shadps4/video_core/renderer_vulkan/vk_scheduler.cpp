@@ -1441,7 +1441,9 @@ void Scheduler::PopPendingOperations() {
         work_semaphore.Refresh();
     }
     while (!pending_ops.empty() && work_semaphore.IsFree(pending_ops.front().gpu_tick)) {
+        ++pending_ops_depth;
         pending_ops.front().callback();
+        --pending_ops_depth;
         pending_ops.pop();
         num_pending_ops.fetch_sub(1, std::memory_order_release);
     }
