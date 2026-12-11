@@ -1665,7 +1665,8 @@ void Rasterizer::ThrottleUploads() {
     }
     static auto last = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
-    if (now - last < std::chrono::milliseconds(100)) {
+    // ds3-native: every 20 ms while memory is critical (100 ms let the detiling scratch reach 200 MiB at 500 MB free).
+    if (now - last < std::chrono::milliseconds(BbGcBudget::Critical() ? 20 : 100)) {
         return;
     }
     last = now;

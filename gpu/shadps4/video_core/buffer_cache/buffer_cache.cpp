@@ -3465,11 +3465,13 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         // cannot be swapped), a copy only the blocks bound. Nearly out of memory: no promotion; short of it: only
         // granules at least half written. 48 promoted at once during DS3's save load (up to 384 MB) ended it on an 8 GB
         // device.
-        if (BbGcBudget::Critical() ||
-            (BbGcBudget::StagingShort() && [&] { // small-RAM devices: always (the load peaks before "short")
+        // Critical: only granules at least 3/4 written (promoting one frees its memfd pages, so it costs little and
+        // saves the copies; refusing every promotion there kept 64+ bindings a session on copies at 500 MB free).
+        if ((BbGcBudget::Critical() || BbGcBudget::StagingShort()) && [&] {
                 const int64_t data = runtime_memory_phys_data_bytes(first, span);
-                return data >= 0 && static_cast<u64>(data) * 2 < span;
-            }())) {
+                const u64 need = BbGcBudget::Critical() ? span * 3 / 4 : span / 2;
+                return data < 0 ? BbGcBudget::Critical() : static_cast<u64>(data) < need;
+            }()) {
             static std::atomic<u64> skipped{0};
             if (const u64 n = skipped.fetch_add(1, std::memory_order_relaxed); (n & (n + 1)) == 0) {
                 std::printf("UMA: %llu promotions put off while memory is short (granule mostly never written, or "

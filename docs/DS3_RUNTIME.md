@@ -403,3 +403,16 @@ more rules now apply from the start instead of only once memory is short:
   past them. It skips this while memory is critical, and for a mostly never-written run on small-RAM devices.
   These demotions do not start the wait before a promotion, so the next binding across them shares the run.
   Logged as "shared granules demoted to join a run".
+
+## Dense promotions at critical; throttle every 20 ms at critical; zram page-out does not take
+
+- At critical, granules at least 3/4 written are promoted again (before, no promotion at all at critical). Promoting
+  a dense granule frees its memfd pages, so it costs little and avoids the copies. With every promotion refused at
+  critical, a session sat at 500 MB available with 64+ promotions put off.
+- The upload throttle checks every 20 ms at critical (100 ms otherwise). The device-local detiling ring reached
+  200 MiB at 500 MB free.
+- Measured: `BbPageout::AfterUpload` reports bytes asked for, but the process's shmem did not fall
+  (ce351e3: "sent to zram 432 MB", swapped 0 MB, shmem 1558 MB). MADV_PAGEOUT skips pages mapped more than once,
+  and every page of guest direct memory is mapped twice: at its guest address and in `backing_base`, the runtime's
+  view of the pool. The one run where shmem fell (to 930 MB) was Android compacting the whole process. Reclaim by
+  the kernel itself (kswapd) can still swap these pages.
