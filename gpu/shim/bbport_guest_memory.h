@@ -105,6 +105,10 @@ const char* UmaFallbackReason();
 /// Asks the runtime to share every granule overlapping direct memory [phys, phys + size): true when
 /// all of them are shared afterwards. Allocates granules (AllocGranule) on the calling thread.
 bool UmaPromote(std::uint64_t phys, std::uint64_t size);
+/// ds3-native: [phys, phys + size) (whole granules) shared as one run: one dma-buf, one Chunk over all of them.
+bool UmaPromoteRun(std::uint64_t phys, std::uint64_t size);
+/// ds3-native: the largest run UmaDirect asks for (BB_UMA_RUN_MB, 64 MB; 0: no runs).
+std::uint64_t UmaRunMaxBytes();
 /// The runtime's own counters (runtime_memory_uma_stats), same layout as RuntimeUmaStats there.
 struct UmaRuntimeStats {
     std::uint64_t granule_bytes, shared_granules, shared_bytes, promotions, promotion_failures,

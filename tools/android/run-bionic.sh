@@ -240,11 +240,16 @@ if [ "${BB_UMA:-0}" = 1 ]; then
     # faulting in on first use (DS3's skinning shader writes texel buffers of up to 1375 MB; capped, armour and helmets
     # stayed behind). BB_PAGED_OVERSIZE=0: capped descriptors as before.
     export BB_PAGED_OVERSIZE=${BB_PAGED_OVERSIZE:-1}
-    for uma_var in BB_UMA_CLASSES BB_UMA_VERIFY BB_UMA_GRANULE_KB BB_UMA_DMA_GPU; do
+    # ds3-native: a binding across granules shares a run of them as one (one dma-buf), up to BB_UMA_RUN_MB (64);
+    # bbport.ini uma_run_mb=0 turns runs off (such bindings take copies, as before).
+    uma_run_setting="$(setting uma_run_mb)"
+    case "$uma_run_setting" in ''|*[!0-9]*) uma_run_setting= ;; esac
+    BB_UMA_RUN_MB=${BB_UMA_RUN_MB:-${uma_run_setting:-64}}
+    for uma_var in BB_UMA_CLASSES BB_UMA_VERIFY BB_UMA_GRANULE_KB BB_UMA_DMA_GPU BB_UMA_RUN_MB; do
         eval "uma_val=\${$uma_var:-}"
         [ -z "$uma_val" ] || export "$uma_var"
     done
-    echo "Unified memory v2: requested (classes ${BB_UMA_CLASSES:-index,vertex}, granule ${BB_UMA_GRANULE_KB:-2048} KiB, verify ${BB_UMA_VERIFY:-0}; the driver is probed at start, falls back to copies with a logged reason)"
+    echo "Unified memory v2: requested (classes ${BB_UMA_CLASSES:-index,vertex}, granule ${BB_UMA_GRANULE_KB:-2048} KiB, runs up to ${BB_UMA_RUN_MB} MB, verify ${BB_UMA_VERIFY:-0}; the driver is probed at start, falls back to copies with a logged reason)"
 elif [ "${BB_UNIFIED:-0}" = 1 ]; then
     unset BB_UMA
     export BB_UNIFIED=1 BB_GUEST_IN_PLACE=1 BB_LAYER_MEMORY=1 BB_WRITE_TRACKING=1

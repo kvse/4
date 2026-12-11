@@ -353,3 +353,28 @@ available. Two runs in a row ended this way.
 - Memory short: only granules whose memfd holds data for at least half of them (`runtime_memory_phys_data_bytes`,
   SEEK_DATA/SEEK_HOLE).
 - A refused granule is asked again after 5 s (`uma_failed_granules`).
+
+## Hoisted copies in pieces
+
+`RecordHoistedData` (a buffer copy moved in front of a render pass) took the whole region list into a 128 KiB
+prepass chunk and stopped DS3 after a long session ("RecordHoistedData: Assertion Failed"). It is now recorded in
+pieces of 96 KiB of regions, as `RecordInPieces` does.
+
+## Granule runs: shared memory across granules (BB_UMA_RUN_MB)
+
+A binding that crosses an 8 MB granule could not be shared: one GPU buffer is bound to one VkDeviceMemory, and
+each granule was its own dma-buf. The Thor hard-reset when granule memory was sparse-bound. In-game that left
+330-360 MB of copies. Now a run of granules is promoted together as one dma-buf (one Chunk spanning them, one
+buffer):
+
+- Runtime: `granule_base[g]` is the run's first granule, and a granule's bytes are at `uma_off(g)` in the run's
+  fd. Every mapping of a shared granule uses that offset: `map_uma`, compaction, and its backing remap.
+  `promote_range(g, n)` is the old `promote_granule`, over n granules under one freeze; `promote_granule(g)` is
+  `promote_range(g, 1)`. `demote_granule` demotes the whole run its granule is in.
+  `runtime_memory_promote_run(phys, size)` holds at most 64 granules. `UMA_MAX_ALIASES` is 32 (was 16).
+- GPU: `UmaDirect` uses the chunk at `phys` (a granule or a run) as the shared memory a binding needs. If a binding
+  crosses it and no granule of the range is shared yet, it asks for the run (`UmaPromoteRun`), up to
+  `BB_UMA_RUN_MB` (64; bbport.ini `uma_run_mb`; 0 turns runs off). Arming and `UmaUse` go by the chunk's start and
+  size. The demoter looks at a run once, from its first granule. It is released when none of it is allocated, and
+  its dynamic share counts all its blocks.
+- Not yet: GPU-written bindings are still refused (written over a granule: 145-257 MB in-game).

@@ -61,6 +61,8 @@ int runtime_memory_granule_shared(uint64_t phys);
 /* 1: [phys, phys+size) of direct memory was never written (zeros), and no granule of it is shared. */
 int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size);
 int64_t runtime_memory_phys_data_bytes(uint64_t phys, uint64_t size);
+/* ds3-native: [phys, phys+size) shared as one run of granules (one dma-buf, at most 64 granules): 1 when it is. */
+int runtime_memory_promote_run(uint64_t phys, uint64_t size);
 typedef struct {
     uint64_t granule_bytes, shared_granules, shared_bytes, promotions, promotion_failures,
              refused_exec, refused_busy, freeze_faults, io_waits, promote_ns_total, promote_ns_max;

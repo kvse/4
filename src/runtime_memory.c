@@ -136,6 +136,21 @@ static GranuleRelease granule_release;
 static uint64_t granule_size;
 static _Atomic(int) *granule_fd; /* per granule: -1 CPU (memfd), else the SHARED dma-buf fd; NULL: UMA off */
 static int uma_fd(uint64_t g) { return atomic_load_explicit(&granule_fd[g],memory_order_acquire); }
+/* ds3-native: granule runs. A run of n granules promoted together is one dma-buf (one GPU buffer can then hold a
+ * binding across them): each granule of it has the run's fd and its first granule in granule_base; the granule's
+ * bytes are at uma_off(g) in that fd. A granule promoted alone is a run of one (granule_base[g] == g). Changed
+ * under the write lock with granule_fd. */
+static uint32_t *granule_base;
+static uint64_t uma_off(uint64_t g) { return (g-granule_base[g])*granule_size; }
+/* The run of shared granule g: its first granule and its count. */
+static uint64_t uma_run_of(uint64_t g, uint64_t *count) {
+    const uint64_t g0=granule_base[g], total=(POOL_SIZE+granule_size-1)/granule_size;
+    const int fd=uma_fd(g0);
+    uint64_t n=1;
+    while (g0+n<total && granule_base[g0+n]==g0 && uma_fd(g0+n)==fd) ++n;
+    *count=n;
+    return g0;
+}
 /* End of granule g in direct memory (the last one may be shorter). */
 static uint64_t uma_end(uint64_t g) {
     const uint64_t end=(g+1)*granule_size;
@@ -232,7 +247,7 @@ static void *map_uma(uintptr_t address, uint64_t size, int prot, uint64_t phys) 
         int shared;
         const uint64_t n=uma_run(at,phys+size,&shared,0);
         const int fd=shared ? uma_fd(at/granule_size) : pool_fd;
-        if (mmap((void *)(address+done),n,prot,MAP_SHARED|MAP_FIXED,fd,(off_t)(shared ? at%granule_size : at))==MAP_FAILED) {
+        if (mmap((void *)(address+done),n,prot,MAP_SHARED|MAP_FIXED,fd,(off_t)(shared ? uma_off(at/granule_size)+at%granule_size : at))==MAP_FAILED) {
             static int reported;
             if (reported++ < 4)
                 fprintf(stderr,"Runtime: mapping direct memory %#" PRIx64 "+%#" PRIx64 " from %s failed: %s\n",
@@ -1591,7 +1606,7 @@ void runtime_memory_home_stats(RuntimeHomeStats *out) {
  * the backing view and over each alias, the protections the pages had are given back, the writers go on.
  * Lock order: promote_mutex, the runtime lock (exclusive), then io_mutex or trap_mutex; the callbacks
  * into the GPU library (alloc, release) are never called with the runtime lock held. */
-#define UMA_MAX_ALIASES 16
+#define UMA_MAX_ALIASES 32
 #define UMA_IO_SLOTS 64
 #define UMA_FROZEN_SLOTS 128
 #define UMA_IO_WAIT_NS (50ull*1000*1000)
@@ -1830,9 +1845,21 @@ static void views_to_memfd(uint64_t gs, uint64_t len, const Alias *a, int count)
         ok=mmap((void *)a[i].va,a[i].length,PROT_NONE,MAP_SHARED|MAP_FIXED,pool_fd,(off_t)(gs+a[i].offset))!=MAP_FAILED;
     if (!ok) { fprintf(stderr,"STOP: UMA promotion could not restore granule %#" PRIx64 ": %s\n",gs,strerror(errno)); exit(22); }
 }
-static int promote_granule(uint64_t g) {
-    const uint64_t gs=g*granule_size, len=uma_end(g)-gs;
-    if (uma_fd(g)>=0) return 1;
+/* Granules [g, g+count) shared as they are asked for: 1 when they are one run already, 0 when any is shared
+ * otherwise (they stay as they are), -1 when none is. */
+static int run_state(uint64_t g, uint64_t count) {
+    int any=0;
+    for (uint64_t k=0;k<count;++k) if (uma_fd(g+k)>=0) any=1;
+    if (!any) return -1;
+    if (count==1) return 1; /* shared, alone or in a run: what a one-granule promotion asks */
+    if (uma_fd(g)<0 || granule_base[g]!=g) return 0;
+    uint64_t n;
+    uma_run_of(g,&n);
+    return n==count ? 1 : 0;
+}
+static int promote_range(uint64_t g, uint64_t count) {
+    const uint64_t gs=g*granule_size, len=uma_end(g+count-1)-gs;
+    { const int state=run_state(g,count); if (state>=0) return state; }
     Alias a[UMA_MAX_ALIASES];
     int refusal=0, n=0;
     /* The refusals first, from a snapshot: no granule is allocated to be given back at once. */
@@ -1853,7 +1880,7 @@ static int promote_granule(uint64_t g) {
     int waited=0, locked=0;
     for (;;) {
         write_lock();
-        if (uma_fd(g)>=0) { write_unlock(); munmap(scratch,len); hand_back(gs,len,fd); return 1; }
+        { const int state=run_state(g,count); if (state>=0) { write_unlock(); munmap(scratch,len); hand_back(gs,len,fd); return state; } }
         /* bbport BB_TEX_HOME: homed pages (their data is in a texture only) are not copied in */
         if (atomic_load_explicit(&home_pages,memory_order_relaxed) && home_any_phys(gs,len)) { write_unlock(); refusal=3; break; }
         n=collect_aliases(gs,gs+len,a,&refusal); /* what is mapped now, not before the allocation */
@@ -1885,7 +1912,10 @@ static int promote_granule(uint64_t g) {
         mapped=mmap((void *)a[done].va,a[done].length,PROT_NONE,MAP_SHARED|MAP_FIXED,fd,(off_t)a[done].offset)!=MAP_FAILED;
     if (mapped) {
         fallocate(pool_fd,FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE,(off_t)gs,(off_t)len); /* the RAM moved */
-        atomic_store_explicit(&granule_fd[g],fd,memory_order_release);
+        for (uint64_t k=0;k<count;++k) {
+            granule_base[g+k]=(uint32_t)g;
+            atomic_store_explicit(&granule_fd[g+k],fd,memory_order_release);
+        }
     } else {
         views_to_memfd(gs,len,a,done); /* done: the pieces mapped, and the one that failed */
     }
@@ -1896,9 +1926,20 @@ static int promote_granule(uint64_t g) {
     write_unlock();
     munmap(scratch,len);
     if (!mapped) { hand_back(gs,len,fd); UMA_ADD(promotion_failures,1); return 0; }
-    UMA_ADD(promotions,1); UMA_ADD(shared_granules,1); UMA_ADD(shared_bytes,len); UMA_ADD(promote_ns_total,frozen_ns);
+    UMA_ADD(promotions,1); UMA_ADD(shared_granules,count); UMA_ADD(shared_bytes,len); UMA_ADD(promote_ns_total,frozen_ns);
     if (frozen_ns>uma.promote_ns_max) __atomic_store_n(&uma.promote_ns_max,frozen_ns,__ATOMIC_RELAXED); /* promote_mutex */
     return 1;
+}
+static int promote_granule(uint64_t g) { return promote_range(g,1); }
+/* ds3-native: [phys, phys+size) as one run (one dma-buf; at most 64 granules): 1 when it is one run now. */
+int runtime_memory_promote_run(uint64_t phys, uint64_t size) {
+    if (!__atomic_load_n(&granule_fd,__ATOMIC_ACQUIRE) || exclusive_depth || !size || phys>=POOL_SIZE || size>POOL_SIZE-phys) return 0;
+    const uint64_t g0=phys/granule_size, g1=(phys+size-1)/granule_size;
+    if (g1-g0+1>64) return 0;
+    pthread_mutex_lock(&promote_mutex);
+    const int ok=promote_range(g0,g1-g0+1);
+    pthread_mutex_unlock(&promote_mutex);
+    return ok;
 }
 int runtime_memory_promote(uint64_t phys, uint64_t size) {
     if (!__atomic_load_n(&granule_fd,__ATOMIC_ACQUIRE) || exclusive_depth || !size || phys>=POOL_SIZE) return 0;
@@ -2006,7 +2047,7 @@ static int compact_one(uint64_t g, int remap_backing, uint64_t *runs, uint64_t *
         for (int j=i;j<n && a[j].va<gend;++j)
             for (uintptr_t p=a[j].va;p<a[j].va+a[j].length && base;p+=4096) base&=page_prot(a[j].prot,p>>12);
         int tries=0;
-        while (mmap((void *)grp[k].va,grp[k].length,base,MAP_SHARED|MAP_FIXED,fd,(off_t)grp[k].offset)==MAP_FAILED) {
+        while (mmap((void *)grp[k].va,grp[k].length,base,MAP_SHARED|MAP_FIXED,fd,(off_t)(uma_off(g)+grp[k].offset))==MAP_FAILED) {
             if (++tries==8) {
                 fprintf(stderr,"STOP: UMA compaction could not map granule %#" PRIx64 " at %#" PRIxPTR "+%#" PRIx64 ": %s\n",
                         gs,grp[k].va,grp[k].length,strerror(errno));
@@ -2032,7 +2073,7 @@ static int compact_one(uint64_t g, int remap_backing, uint64_t *runs, uint64_t *
     /* The backing view: nothing protects it, but should anything have split it, it is one mapping again
      * (the same pages, read-write as before: its users never notice). */
     if (remap_backing && backing_base &&
-        mmap(backing_base+gs,ge-gs,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_FIXED,fd,0)==MAP_FAILED) {
+        mmap(backing_base+gs,ge-gs,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_FIXED,fd,(off_t)uma_off(g))==MAP_FAILED) {
         fprintf(stderr,"STOP: UMA compaction could not map the backing view of granule %#" PRIx64 ": %s\n",gs,strerror(errno));
         exit(23);
     }
@@ -2288,9 +2329,12 @@ static void views_to_dmabuf(int fd, uint64_t gs, uint64_t len, const Alias *a, i
         ok=mmap((void *)a[i].va,a[i].length,PROT_NONE,MAP_SHARED|MAP_FIXED,fd,(off_t)a[i].offset)!=MAP_FAILED;
     if (!ok) { fprintf(stderr,"STOP: UMA demotion could not restore granule %#" PRIx64 ": %s\n",gs,strerror(errno)); exit(22); }
 }
-static int demote_granule(uint64_t g) {
-    const uint64_t gs=g*granule_size, len=uma_end(g)-gs;
-    if (uma_fd(g)<0) return 1;
+static int demote_granule(uint64_t g_any) {
+    if (uma_fd(g_any)<0) return 1;
+    /* ds3-native: the whole run g_any is in (one dma-buf) */
+    uint64_t count=1;
+    const uint64_t g=uma_run_of(g_any,&count);
+    const uint64_t gs=g*granule_size, len=uma_end(g+count-1)-gs;
     unsigned char *scratch=mmap(NULL,len,PROT_READ|PROT_WRITE,MAP_SHARED,pool_fd,(off_t)gs);
     if (scratch==MAP_FAILED) { DEMOTE_ADD(failures,1); return 0; }
     Alias a[UMA_COMPACT_ALIASES];
@@ -2300,6 +2344,7 @@ static int demote_granule(uint64_t g) {
         write_lock();
         fd=uma_fd(g);
         if (fd<0) { write_unlock(); munmap(scratch,len); return 1; }
+        { uint64_t now_count=1; if (uma_run_of(g,&now_count)!=g || now_count!=count) { write_unlock(); munmap(scratch,len); DEMOTE_ADD(busy,1); return 0; } }
         n=demote_aliases(gs,gs+len,a,&too_many);
         if (too_many) { write_unlock(); break; }
         if (freeze_publish(a,n)) { locked=1; break; }
@@ -2326,7 +2371,7 @@ static int demote_granule(uint64_t g) {
     int ok=mmap(backing_base+gs,len,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_FIXED,pool_fd,(off_t)gs)!=MAP_FAILED, done=0;
     for (;ok && done<n;++done) /* PROT_NONE until all views are switched: no thread sees only some of them */
         ok=mmap((void *)a[done].va,a[done].length,PROT_NONE,MAP_SHARED|MAP_FIXED,pool_fd,(off_t)(gs+a[done].offset))!=MAP_FAILED;
-    if (ok) atomic_store_explicit(&granule_fd[g],-1,memory_order_release);
+    if (ok) for (uint64_t k=0;k<count;++k) { atomic_store_explicit(&granule_fd[g+k],-1,memory_order_release); granule_base[g+k]=(uint32_t)(g+k); }
     else views_to_dmabuf(fd,gs,len,a,done);
     for (int i=0;i<n;++i) alias_protect(&a[i],0); /* the protection each page had */
     const uint64_t frozen_ns=runtime_wait_clock()-started;
@@ -2340,13 +2385,13 @@ static int demote_granule(uint64_t g) {
         return 0;
     }
     close(fd);
-    __atomic_fetch_sub(&uma.shared_granules,1,__ATOMIC_RELAXED);
+    __atomic_fetch_sub(&uma.shared_granules,count,__ATOMIC_RELAXED);
     __atomic_fetch_sub(&uma.shared_bytes,len,__ATOMIC_RELAXED);
     DEMOTE_ADD(demotions,1); DEMOTE_ADD(kept_bytes,kept); DEMOTE_ADD(demoted_bytes,len); DEMOTE_ADD(demote_ns_total,frozen_ns);
     if (!allocated) DEMOTE_ADD(released,1);
     if (frozen_ns>demote_stats.demote_ns_max) __atomic_store_n(&demote_stats.demote_ns_max,frozen_ns,__ATOMIC_RELAXED); /* promote_mutex */
     pthread_mutex_lock(&compact_mutex);
-    if (compact_floor) compact_floor[g]=0; /* a new promotion starts from one mapping per alias */
+    if (compact_floor) for (uint64_t k=0;k<count;++k) compact_floor[g+k]=0; /* a new promotion starts from one mapping per alias */
     pthread_mutex_unlock(&compact_mutex);
     return 1;
 }
@@ -2401,7 +2446,10 @@ int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t phys, uint64_t si
         write_unlock();
         return -1;
     }
-    for (uint64_t g=0;g<count;++g) atomic_init(&fds[g],-1);
+    uint32_t *base=malloc(count*sizeof(*base));
+    if (!base) { free(fds); munmap(table,GPU_STATE_LIMIT>>12); write_unlock(); return -1; }
+    for (uint64_t g=0;g<count;++g) { atomic_init(&fds[g],-1); base[g]=(uint32_t)g; }
+    granule_base=base;
     gpu_state=table;
     granule_alloc=alloc; granule_release=release; granule_size=granule;
     __atomic_store_n(&granule_fd,fds,__ATOMIC_RELEASE);
@@ -2470,6 +2518,7 @@ int runtime_memory_promote(uint64_t phys, uint64_t size) { (void)phys; (void)siz
 int runtime_memory_granule_shared(uint64_t phys) { (void)phys; return 0; }
 int runtime_memory_phys_unwritten(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 int64_t runtime_memory_phys_data_bytes(uint64_t phys, uint64_t size) { (void)phys; (void)size; return -1; }
+int runtime_memory_promote_run(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
 void runtime_memory_uma_stats(RuntimeUmaStats *out) { memset(out,0,sizeof(*out)); }
 int runtime_memory_promotion_fault(void *address) { (void)address; return 0; }
 int runtime_memory_compact_granule(uint64_t phys) { (void)phys; return 0; }

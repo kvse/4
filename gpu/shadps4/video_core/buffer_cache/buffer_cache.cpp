@@ -3325,12 +3325,31 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         return std::nullopt;
     }
     const u64 granule = BbGuestMemory::UmaGranuleBytes();
-    const u64 first = Common::AlignDown(phys, granule);
-    if (phys + size > first + granule) {
-        counters.refused_cross.fetch_add(1, std::memory_order_relaxed);
-        by_class(1);
-        remember(Verdict::Cross);
-        return std::nullopt;
+    // ds3-native: the shared memory the binding needs: its granule, or a run of granules shared as one (one dma-buf,
+    // one buffer: BB_UMA_RUN_MB). 330-360 MB of DS3's copies were bindings crossing a granule.
+    u64 first = Common::AlignDown(phys, granule);
+    u64 span = granule;
+    if (const BbGuestMemory::Chunk* existing = BbGuestMemory::Find(phys)) {
+        first = existing->phys; // a granule in a run: the run
+        span = existing->size;
+    }
+    if (phys + size > first + span) {
+        const u64 run_first = Common::AlignDown(phys, granule);
+        const u64 run = Common::AlignUp(phys + size, granule) - run_first;
+        bool possible = run <= BbGuestMemory::UmaRunMaxBytes();
+        for (u64 at = run_first; possible && at < run_first + run; at += granule) {
+            possible = BbGuestMemory::Find(at) == nullptr; // shared another way: stays as it is
+        }
+        if (!possible) {
+            counters.refused_cross.fetch_add(1, std::memory_order_relaxed);
+            by_class(1);
+            if (run > BbGuestMemory::UmaRunMaxBytes()) {
+                remember(Verdict::Cross);
+            }
+            return std::nullopt;
+        }
+        first = run_first;
+        span = run;
     }
     // Memory the CPU rewrote while it was bound in place (its write trap fired, a write was
     // announced, or verify saw it change): a per-frame buffer. Copies keep the draw's own data.
@@ -3403,8 +3422,8 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         // (textures homed in the GPU free more there than a shared buffer saves); copy mode here.
         if (BbTexHome::First()) {
             const VAddr granule_va = device_addr - (phys - first);
-            const auto textured = texture_cache.SampledTextureBytes(granule_va, granule);
-            if (!textured || *textured * 100 > granule * BbTexHome::FirstPercent()) {
+            const auto textured = texture_cache.SampledTextureBytes(granule_va, span);
+            if (!textured || *textured * 100 > span * BbTexHome::FirstPercent()) {
                 counters.refused_texture_first.fetch_add(1, std::memory_order_relaxed);
                 by_class(6);
                 uma_failed_granules[first / granule] = now;
@@ -3417,8 +3436,8 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         // device.
         if (BbGcBudget::Critical() ||
             (BbGcBudget::Short() && [&] {
-                const int64_t data = runtime_memory_phys_data_bytes(first, granule);
-                return data >= 0 && static_cast<u64>(data) * 2 < granule;
+                const int64_t data = runtime_memory_phys_data_bytes(first, span);
+                return data >= 0 && static_cast<u64>(data) * 2 < span;
             }())) {
             static std::atomic<u64> skipped{0};
             if (const u64 n = skipped.fetch_add(1, std::memory_order_relaxed); (n & (n + 1)) == 0) {
@@ -3432,7 +3451,17 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
             return std::nullopt;
         }
         counters.promote_requests.fetch_add(1, std::memory_order_relaxed);
-        if (!BbGuestMemory::UmaPromote(first, granule) ||
+        static std::atomic<u64> runs_promoted{0};
+        const bool promoted = span == granule ? BbGuestMemory::UmaPromote(first, granule)
+                                              : BbGuestMemory::UmaPromoteRun(first, span);
+        if (promoted && span != granule) {
+            if (const u64 n = runs_promoted.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1)) == 0) {
+                std::printf("UMA: %llu runs of granules shared as one (this one %llu MiB) for bindings across granules "
+                            "(BB_UMA_RUN_MB=0: off)\n",
+                            (unsigned long long)n, (unsigned long long)(span >> 20));
+            }
+        }
+        if (!promoted ||
             (chunk = BbGuestMemory::Find(phys)) == nullptr) {
             counters.promote_failures.fetch_add(1, std::memory_order_relaxed);
             by_class(6);
@@ -3455,17 +3484,17 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         return std::nullopt;
     }
     // The demoter waits for the tick published here; a demotion begun meanwhile refuses.
-    if (!UmaUse(used, device_addr - (phys - first))) {
+    if (!UmaUse(used, device_addr - (phys - used->phys))) {
         return refuse_demoting();
     }
     // The first CPU write there from now on makes its regions dynamic (one-shot write traps, armed
     // per 2 MiB region within the mapping and the granule).
     if (needs_arming) {
-        const VAddr granule_va = device_addr - (phys - first);
+        const VAddr granule_va = device_addr - (phys - used->phys);
         const VAddr region_va = Common::AlignDown(device_addr, BbUma::Dynamic::RegionBytes);
         const VAddr clip_begin = UmaMappingFloor(std::max(granule_va, region_va), device_addr, phys,
                                                  mapping_end);
-        const VAddr clip_end = std::min<VAddr>(granule_va + granule, mapping_end);
+        const VAddr clip_end = std::min<VAddr>(granule_va + used->size, mapping_end);
         if (!page_manager.UmaArm(device_addr, size, clip_begin, clip_end)) {
             return refuse_maps_cap();
         }
@@ -3687,10 +3716,13 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
     u64 reported = 0;
     auto& counters = BbUma::counters;
     // Dynamic 64 KiB blocks of the granule (by the guest address a binding saw it at).
+    const auto chunk_blocks = [&](const Chunk* chunk) { // ds3-native: a run holds several granules
+        return std::max<u64>(chunk->size >> BbUma::Dynamic::BlockShift, granule_blocks);
+    };
     const auto dynamic_blocks = [&](const Chunk* chunk) {
         const u64 va = chunk->granule_va.load(std::memory_order_relaxed);
         u64 count = 0;
-        for (u64 b = 0; va != 0 && b < granule_blocks; ++b) {
+        for (u64 b = 0; va != 0 && b < chunk_blocks(chunk); ++b) {
             count += BbUma::Dynamic::IsDynamic((va >> BbUma::Dynamic::BlockShift) + b) ? 1 : 0;
         }
         return count;
@@ -3731,9 +3763,9 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
                 continue;
             }
             const u64 g = it->phys / granule;
-            if (BbGuestMemory::UmaDemote(it->phys, granule)) {
-                if (g < uma_granule_total) {
-                    uma_demoted_second[g].store(now, std::memory_order_relaxed); // before the slot clears
+            if (BbGuestMemory::UmaDemote(it->phys, it->chunk->size)) {
+                for (u64 k = g; k < g + std::max<u64>(it->chunk->size / granule, 1) && k < uma_granule_total; ++k) {
+                    uma_demoted_second[k].store(now, std::memory_order_relaxed); // before the slot clears
                 }
                 UmaReleaseGranule(it->chunk);
                 (it->reason == Released      ? counters.demote_released
@@ -3784,6 +3816,15 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
             if (!chunk || chunk->demoting.load(std::memory_order_acquire)) {
                 continue;
             }
+            // ds3-native: a run is looked at once, from its first granule; released only when none of it is allocated.
+            if (chunk->phys != static_cast<u64>(g) * granule) {
+                continue;
+            }
+            const u64 run_granules = std::max<u64>(chunk->size / granule, 1);
+            bool run_allocated = false;
+            for (u64 k = g; k < g + run_granules && k < total; ++k) {
+                run_allocated |= (info[k] & BbGuestMemory::UmaGranuleAllocated) != 0;
+            }
             if (const auto skip = skip_until.find(g); skip != skip_until.end()) {
                 if (now < skip->second) {
                     continue;
@@ -3796,7 +3837,7 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
                 continue;
             }
             Reason reason = Released;
-            if (!(info[g] & BbGuestMemory::UmaGranuleAllocated)) {
+            if (!run_allocated) {
                 if (released_budget == 0) {
                     continue;
                 }
@@ -3806,10 +3847,10 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
                     continue;
                 }
                 const u64 dynamic = dynamic_blocks(chunk);
-                if (dynamic_percent != 0 && dynamic * 100 < granule_blocks * dynamic_percent) {
+                if (dynamic_percent != 0 && dynamic * 100 < chunk_blocks(chunk) * dynamic_percent) {
                     continue;
                 }
-                reason = dynamic * 2 >= granule_blocks ? IdleDynamic : Idle;
+                reason = dynamic * 2 >= chunk_blocks(chunk) ? IdleDynamic : Idle;
                 --idle_budget;
             }
             // No new binding in place from now on; the memoized ones drop (the epoch); then the tick

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "bbport_guest_memory.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -31,6 +32,7 @@ extern "C" int runtime_memory_set_granule_allocator(int (*alloc)(uint64_t phys, 
                                                     void (*release)(uint64_t phys, uint64_t size),
                                                     uint64_t granule);
 extern "C" int runtime_memory_promote(uint64_t phys, uint64_t size);
+extern "C" int runtime_memory_promote_run(uint64_t phys, uint64_t size);
 extern "C" void runtime_memory_uma_stats(BbGuestMemory::UmaRuntimeStats* out);
 extern "C" int runtime_memory_demote(uint64_t phys, uint64_t size);
 extern "C" size_t runtime_memory_granule_scan(uint8_t* out, size_t count);
@@ -731,6 +733,21 @@ const char* UmaFallbackReason() {
 
 bool UmaPromote(std::uint64_t phys, std::uint64_t size) {
     return runtime_memory_promote(phys, size) == 1;
+}
+
+bool UmaPromoteRun(std::uint64_t phys, std::uint64_t size) {
+    return runtime_memory_promote_run(phys, size) == 1;
+}
+
+std::uint64_t UmaRunMaxBytes() {
+    // ds3-native: BB_UMA_RUN_MB, the largest run of granules shared as one (one dma-buf, one GPU buffer) for a
+    // binding across granules; 0 turns runs off (such bindings take copies, as before). Default 64 MB.
+    static const std::uint64_t bytes = [] {
+        const char* env = std::getenv("BB_UMA_RUN_MB");
+        const std::uint64_t mb = env && *env ? std::strtoull(env, nullptr, 10) : 64;
+        return std::min<std::uint64_t>(mb, 64ull * (UmaGranuleBytes() >> 20)) << 20;
+    }();
+    return bytes;
 }
 
 UmaRuntimeStats UmaRuntime() {
