@@ -389,3 +389,17 @@ more rules now apply from the start instead of only once memory is short:
   again within 30 s).
 - Granules or runs whose memfd holds data for less than half of them are not promoted. Promoting commits the whole
   range in memory that cannot be swapped.
+
+## Copy-back while short, in runs; granules demoted to join a run
+
+- Idle GPU-data copies are copied back whenever memory is short, at 16 MiB a second (64 when critical). Before,
+  this only happened at critical, one 16 KiB block per DownloadMemory, and 2 MiB came back in a whole session
+  while 430 MB of idle copies stayed. Candidates are collected during the FIFO walk and downloaded in runs of
+  blocks (one readback per run, within an arena page). Blocks whose data all came back are returned and their game
+  copy paged out; the others go to the back of the queue.
+- A binding across granules where some granule in the range is already shared alone could not form a run (270
+  MB of crossing copies stayed in-game). UmaDirect now records the wanted run (`uma_join_wanted`, at most 32). The
+  demoter (step 1b) demotes the shared chunks lying wholly inside it, up to 4 granules per pass, once the GPU is
+  past them. It skips this while memory is critical, and for a mostly never-written run on small-RAM devices.
+  These demotions do not start the wait before a promotion, so the next binding across them shares the run.
+  Logged as "shared granules demoted to join a run".

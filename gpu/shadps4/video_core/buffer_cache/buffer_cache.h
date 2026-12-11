@@ -792,6 +792,10 @@ private:
     /// bbport BB_UMA: per granule, the coarse second of its last demotion (0: never): no promotion
     /// for BB_UMA_REPROMOTE_S after it (UmaDirect).
     std::unique_ptr<std::atomic<u32>[]> uma_demoted_second;
+    /// ds3-native: runs of granules a binding across granules asked for while some of them were shared on their own
+    /// (UmaDirect); the demoter demotes those so the next such binding can share the run as one.
+    std::mutex uma_join_mutex;
+    std::vector<std::pair<u64, u64>> uma_join_wanted;
     std::size_t uma_granule_total = 0;
     /// bbport BB_UMA: granules a promotion failed for, with the second of the failure: not asked
     /// again for a few seconds (a granule with executable memory is refused every time).

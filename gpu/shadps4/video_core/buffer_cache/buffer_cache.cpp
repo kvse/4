@@ -2508,6 +2508,7 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
     const u64 wanted = std::min<u64>(copy_budget_blocks, (bytes - low + block_size - 1) >> block_shift);
     std::vector<u64> take;
     std::vector<CopyEntry> second_chance;
+    std::vector<CopyEntry> copy_back; // ds3-native: idle GPU data to copy back, in runs
     const size_t limit = std::min<size_t>(copy_fifo.size(), 8192);
     size_t scanned = 0;
     for (; scanned < limit && take.size() < wanted; ++scanned) {
@@ -2523,36 +2524,58 @@ void BufferCache::ReturnQueuedCopies(u32 now) {
             continue;
         }
         if (CopyHasGpuData(entry.block)) {
-            // ds3-native: nearly out of memory, an idle copy holding data only the GPU has is copied back into the
-            // game's memory first (DownloadMemory, as for a CPU read; the GPU finished writing it 2 s ago or more),
-            // then returned like the others; the game's copy can go to zram. 160-320 MiB of such copies stayed while
-            // an 8 GB device ran out (GPU-written texel buffers, the skinning pages faulted in). 32 MiB a second.
-            const u64 copyback_budget = 32_MB >> block_shift;
+            // ds3-native: an idle copy holding data only the GPU has is copied back into the game's memory first
+            // (DownloadMemory, as for a CPU read; the GPU finished writing it seconds ago), then returned like the
+            // others; the game's copy can go to zram. Memory short: 16 MiB a second; critical: 64. Collected here and
+            // downloaded in runs below (one readback each, not one per 16 KiB block). Only nearly out of memory and
+            // per block before, 2 MiB came back in a whole session while 430 MB of idle copies stayed.
+            const u64 copyback_budget = (BbGcBudget::Critical() ? 64_MB : 16_MB) >> block_shift;
             // Not from inside a deferred operation (the fault manager's ObtainBuffer): DownloadMemory may wait on
             // the scheduler, which runs the deferred operations again under the running one.
-            if (!BbGcBudget::Critical() || copy_back_blocks_second >= copyback_budget ||
+            if (!BbGcBudget::Short() || copy_back_blocks_second >= copyback_budget ||
                 Vulkan::Scheduler::InPendingOperation()) {
                 second_chance.push_back(entry);
                 continue;
             }
+            ++copy_back_blocks_second;
+            copy_back.push_back(entry);
+            continue;
+        }
+        copy_fifo_seq[entry.block] = 0;
+        take.push_back(entry.block);
+    }
+    copy_fifo.erase(copy_fifo.begin(), copy_fifo.begin() + scanned);
+    if (!copy_back.empty()) {
+        std::sort(copy_back.begin(), copy_back.end(),
+                  [](const CopyEntry& a, const CopyEntry& b) { return a.block < b.block; });
+        for (std::size_t i = 0; i < copy_back.size();) {
+            std::size_t j = i + 1;
+            while (j < copy_back.size() && copy_back[j].block == copy_back[j - 1].block + 1 &&
+                   (copy_back[j].block >> blocks_per_arena_page_shift) ==
+                       (copy_back[i].block >> blocks_per_arena_page_shift)) {
+                ++j;
+            }
+            const VAddr address = copy_back[i].block << block_shift;
+            DownloadMemory(GetArena(copy_back[i].block, copy_back[j - 1].block), address,
+                           (copy_back[j - 1].block - copy_back[i].block + 1) << block_shift);
+            i = j;
+        }
+        for (CopyEntry& entry : copy_back) {
             const VAddr address = entry.block << block_shift;
-            DownloadMemory(GetArena(entry.block, entry.block), address, block_size);
             if (!gpu_modified_ranges.Intersects(address, block_size)) {
                 // All of it is in the game's memory now: the tracker's GPU marks (kept by DownloadMemory) go too.
                 memory_tracker->UnmarkRegionAsGpuModified(address, block_size);
             }
-            ++copy_back_blocks_second;
             copy_back_total_blocks += 1;
             if (CopyHasGpuData(entry.block)) {
                 second_chance.push_back(entry); // not all of it came back (tracking): kept
                 continue;
             }
             BbPageout::AfterUpload(address, block_size);
+            copy_fifo_seq[entry.block] = 0;
+            take.push_back(entry.block);
         }
-        copy_fifo_seq[entry.block] = 0;
-        take.push_back(entry.block);
     }
-    copy_fifo.erase(copy_fifo.begin(), copy_fifo.begin() + scanned);
     for (CopyEntry& entry : second_chance) {
         // Back of the queue, as a new entry (the old one was removed with the others scanned).
         if (++copy_fifo_next == 0) {
@@ -3345,6 +3368,14 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
             by_class(1);
             if (run > BbGuestMemory::UmaRunMaxBytes()) {
                 remember(Verdict::Cross);
+            } else {
+                // Some granule of it is shared on its own: the demoter may demote those to make room for the run.
+                std::scoped_lock join_lock{uma_join_mutex};
+                if (uma_join_wanted.size() < 32 &&
+                    std::find(uma_join_wanted.begin(), uma_join_wanted.end(), std::make_pair(run_first, run)) ==
+                        uma_join_wanted.end()) {
+                    uma_join_wanted.emplace_back(run_first, run);
+                }
             }
             return std::nullopt;
         }
@@ -3701,7 +3732,8 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
     using BbGuestMemory::Chunk;
     const u64 granule = BbGuestMemory::UmaGranuleBytes();
     const u64 granule_blocks = std::max<u64>(granule >> BbUma::Dynamic::BlockShift, 1);
-    enum Reason : u8 { Released, IdleDynamic, Idle };
+    enum Reason : u8 { Released, IdleDynamic, Idle, Join };
+    u64 joined = 0, join_reported = 0;
     struct Pending {
         const Chunk* chunk;
         u64 phys;
@@ -3764,10 +3796,23 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
             }
             const u64 g = it->phys / granule;
             if (BbGuestMemory::UmaDemote(it->phys, it->chunk->size)) {
-                for (u64 k = g; k < g + std::max<u64>(it->chunk->size / granule, 1) && k < uma_granule_total; ++k) {
+                // Demoted to join a run: promoted again at once, as part of it (no wait before a promotion).
+                for (u64 k = g; it->reason != Join && k < g + std::max<u64>(it->chunk->size / granule, 1) &&
+                                k < uma_granule_total;
+                     ++k) {
                     uma_demoted_second[k].store(now, std::memory_order_relaxed); // before the slot clears
                 }
                 UmaReleaseGranule(it->chunk);
+                if (it->reason == Join) {
+                    it = pending.erase(it);
+                    if (const u64 n = ++joined; (n & (n - 1)) == 0 && n != join_reported) {
+                        join_reported = n;
+                        std::printf("UMA: %llu shared granules demoted to join a run (a binding across them)\n",
+                                    (unsigned long long)n);
+                        std::fflush(stdout);
+                    }
+                    continue;
+                }
                 (it->reason == Released      ? counters.demote_released
                  : it->reason == IdleDynamic ? counters.demote_idle_dynamic
                                              : counters.demote_idle)
@@ -3802,6 +3847,56 @@ void BufferCache::UmaDemoterLoop(std::stop_token stop) {
                 continue;
             }
             ++it;
+        }
+        // ds3-native: 1b. Runs a binding across granules asked for: the granules shared on their own in them are
+        // demoted (once the GPU is past them), so the next such binding shares the run as one. 4 granules a pass at
+        // most; not while memory is critical, nor (small-RAM devices, or memory short) for a mostly never-written run,
+        // which would not be promoted.
+        {
+            std::vector<std::pair<u64, u64>> wanted;
+            {
+                std::scoped_lock join_lock{uma_join_mutex};
+                wanted.swap(uma_join_wanted);
+            }
+            u32 join_budget = 4;
+            for (const auto& [run_first, run_bytes] : wanted) {
+                if (join_budget == 0 || BbGcBudget::Critical()) {
+                    break;
+                }
+                if (BbGcBudget::StagingShort()) {
+                    const int64_t data = runtime_memory_phys_data_bytes(run_first, run_bytes);
+                    if (data >= 0 && static_cast<u64>(data) * 2 < run_bytes) {
+                        continue;
+                    }
+                }
+                std::vector<const Chunk*> inside;
+                bool ok = true;
+                for (u64 at = run_first; ok && at < run_first + run_bytes; at += granule) {
+                    const Chunk* chunk = BbGuestMemory::Find(at);
+                    if (!chunk) {
+                        continue;
+                    }
+                    if (chunk->phys < run_first || chunk->phys + chunk->size > run_first + run_bytes ||
+                        chunk->demoting.load(std::memory_order_acquire) ||
+                        (chunk->phys == run_first && chunk->size == run_bytes)) {
+                        ok = false; // reaches outside, already going, or the run itself
+                        break;
+                    }
+                    if (std::find(inside.begin(), inside.end(), chunk) == inside.end()) {
+                        inside.push_back(chunk);
+                    }
+                }
+                if (!ok || inside.empty() || inside.size() > join_budget) {
+                    continue;
+                }
+                for (const Chunk* chunk : inside) {
+                    chunk->demoting.store(true, std::memory_order_seq_cst);
+                    BbUma::NoteVerdictChange();
+                    const u64 last_tick = chunk->last_tick.load(std::memory_order_seq_cst);
+                    pending.push_back({chunk, chunk->phys, last_tick + 2, Join, 0});
+                    --join_budget;
+                }
+            }
         }
         // 2. New candidates, a few a second (a demotion copies the granule's non-zero pages).
         info.resize(total);
