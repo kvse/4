@@ -150,11 +150,17 @@ void Runtime::CopyBuffer(const VideoCore::Buffer* src, const VideoCore::Buffer* 
             }
         }
         if (scheduler.TryHoist(reads, writes)) {
-            scheduler.RecordHoisted([src_handle = src->Handle(), dst_handle = dst->Handle(),
-                                     regions = scheduler.RecordHoistedData(copies)](
-                                        vk::CommandBuffer cmdbuf) {
-                cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
-            });
+            // ds3-native: in pieces of 96 KiB of regions, as RecordInPieces: a hoisted copy of a long list stopped DS3
+            // ("RecordHoistedData: Assertion Failed", a prepass chunk holds 128 KiB).
+            constexpr std::size_t Piece = (96 * 1024) / sizeof(vk::BufferCopy);
+            for (std::size_t at = 0; at < copies.size(); at += Piece) {
+                const auto piece = copies.subspan(at, std::min(Piece, copies.size() - at));
+                scheduler.RecordHoisted([src_handle = src->Handle(), dst_handle = dst->Handle(),
+                                         regions = scheduler.RecordHoistedData(piece)](
+                                            vk::CommandBuffer cmdbuf) {
+                    cmdbuf.copyBuffer(src_handle, dst_handle, regions.size(), regions.data());
+                });
+            }
             return;
         }
     }
