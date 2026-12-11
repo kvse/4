@@ -378,3 +378,14 @@ buffer):
   size. The demoter looks at a run once, from its first granule. It is released when none of it is allocated, and
   its dynamic share counts all its blocks.
 - Not yet: GPU-written bindings are still refused (written over a granule: 145-257 MB in-game).
+
+## Save load: lean rules from the start on small-RAM devices
+
+Two runs in a row of 404807f were stopped by Android during the save load, at 420-950 MB available. Their memory
+lines match the 039baf5 run that got through: the load sits on the edge. The game's memory reaches about 2 GB and
+Vulkan about 850 MB before the watcher counts memory as short. With `BB_STAGING_LEAN` (devices under 10 GB), two
+more rules now apply from the start instead of only once memory is short:
+- The game's copies of uploaded data go to zram (`BbPageout::AfterUpload`; the hot filter still keeps data uploaded
+  again within 30 s).
+- Granules or runs whose memfd holds data for less than half of them are not promoted. Promoting commits the whole
+  range in memory that cannot be swapped.

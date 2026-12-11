@@ -3435,7 +3435,7 @@ std::optional<std::pair<const Buffer*, u64>> BufferCache::UmaDirect(VAddr device
         // granules at least half written. 48 promoted at once during DS3's save load (up to 384 MB) ended it on an 8 GB
         // device.
         if (BbGcBudget::Critical() ||
-            (BbGcBudget::Short() && [&] {
+            (BbGcBudget::StagingShort() && [&] { // small-RAM devices: always (the load peaks before "short")
                 const int64_t data = runtime_memory_phys_data_bytes(first, span);
                 return data >= 0 && static_cast<u64>(data) * 2 < span;
             }())) {

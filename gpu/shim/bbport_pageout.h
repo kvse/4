@@ -51,7 +51,8 @@ inline bool Enabled() {
 /// mapping, an old kernel) are ignored: the pages simply stay.
 inline void AfterUpload(std::uintptr_t address, std::uint64_t size) {
     constexpr std::uint64_t MinBytes = 16 * 1024; // uploads come as runs of changed pages
-    if (size < MinBytes || !Enabled() || !BbGcBudget::Short()) {
+    // ds3-native: always on small-RAM devices (BB_STAGING_LEAN): the save load peaked before memory counted as short.
+    if (size < MinBytes || !Enabled() || !BbGcBudget::StagingShort()) {
         return;
     }
     const std::uint64_t page = 4096;
